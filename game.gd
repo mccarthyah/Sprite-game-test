@@ -139,7 +139,7 @@ func unit(kind, p):
 	var hp = [100,3,4,8,12][kind]
 	return {"kind":kind,"p":p,"hp":hp,"max":hp,"face":Vector2.RIGHT,
 		"cool":0.0 if kind==0 else randf_range(1,2.5),"flash":0.0,
-		"moving":false,"anim":randf(),"attack":0.0}
+		"moving":false,"walk":randf()*1.2,"anim":randf(),"attack":0.0}
 
 func start(level):
 	depth = level
@@ -489,8 +489,10 @@ func routes():
 	flow.clear()
 	flow[goal] = goal
 	var queue = [goal]
-	while queue.size():
-		var c = queue.pop_front()
+	var index = 0
+	while index<queue.size():
+		var c = queue[index]
+		index += 1
 		for d in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
 			var n = c+d
 			if not flow.has(n) and not vault.walls.has(n):
@@ -539,7 +541,7 @@ func frame(actor):
 		upper.lower = lower
 		return upper
 	var action = "move" if actor.moving else "idle"
-	var t = actor.anim
+	var t = actor.walk if actor.moving else actor.anim
 	if actor.attack>0:
 		action = "attack"
 		t = .48-actor.attack
@@ -607,8 +609,9 @@ func swarm(dt):
 		slide(e,v*dt)
 		var traveled = e.p.distance_to(previous_enemy_p)
 		if e.moving and traveled>.001:
-			# Distance-driven leg motion remains visible even at low frame rates.
-			e.anim += traveled/75.0
+			# Travel lasts 1.2 seconds in the supplied alien clips. Advancing
+			# by displacement keeps the gait visible and stops it at walls.
+			e.walk = fmod(e.walk+traveled/75.0,1.2)
 		e.moving = e.moving and traveled>.001
 		if e.cool<=0 and (ranged or (dist<43 and visible)):
 			e.attack = .48

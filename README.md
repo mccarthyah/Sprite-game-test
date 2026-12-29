@@ -106,9 +106,9 @@ The first test injects joypad events and checks both renderers, clip sampling,
 right-stick-only auto-fire, global corridor connectivity, persistent reveal,
 spawning, laser damage, death, the five-minute rescue timer, permanent upgrades
 and harder redeployment. The gameplay regression walks a complete corridor
-without a position jump and checks monster animation frames and 3D travel clips.
-The touch test covers multi-touch movement, aim/fire, AUTO-off behavior, dash and
-touch menus.
+without a position jump, checks the scrolling 3D camera and persistent revealed
+walls, and verifies monster animation frames and 3D travel clip phases. The touch
+test covers multi-touch movement, aim/fire, AUTO-off behavior, dash and touch menus.
 
 
 

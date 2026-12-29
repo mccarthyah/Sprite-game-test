@@ -29,6 +29,9 @@ func build_world(dungeon, depth: int):
 	lamps.clear()
 	room_centers.clear()
 	world_size = dungeon.WORLD_SIZE
+	# Keep a shared reference to permanent exploration memory. The vault draws
+	# revealed masonry even when it is no longer in the current sight cone.
+	lit_cells = dungeon.seen
 	for y in world_size.y:
 		for x in world_size.x:
 			var c = Vector2i(x,y)

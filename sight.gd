@@ -49,7 +49,9 @@ func update(game):
 				var local = game.dungeon.local_cell(coord,c)
 				if local.x>=0 and local.x<game.dungeon.ROOM_SIZE.x and local.y>=0 and local.y<game.dungeon.ROOM_SIZE.y:
 					game.dungeon.rooms[coord].seen[local] = true
-	game.vault.lit_cells = visible
+	# Masonry and lamps use permanent memory; shade() separately applies the
+	# transient line-of-sight darkening so revealed terrain never disappears.
+	game.vault.lit_cells = game.dungeon.seen
 	game.vault.queue_redraw()
 	# Exits remain useful as map hints, but there is no room-transition teleport.
 	for coord in game.dungeon.rooms:
@@ -69,15 +71,13 @@ func shade(game):
 			var p = game.vault.center(c)-Vector2(32,32)
 			var rect = Rect2(p,Vector2(64,64))
 			if not visible.has(c):
-				# Opaque memory prevents moving objects from showing through fog.
-				game.draw_rect(rect,DARK)
 				if game.dungeon.seen.has(c):
-					var wall = game.vault.wall_cells.has(c)
-					var floor_cell = game.vault.floor_cells.has(c)
-					var memory = Color("2e364c") if wall else Color("151f30") if floor_cell else Color("0d1422")
-					game.draw_rect(rect.grow(-1),memory)
-					if wall:
-						game.draw_line(p+Vector2(3,4),p+Vector2(61,4),Color("535977"),2)
+					# The vault has already drawn the revealed floor/masonry. A
+					# translucent memory wash dims it without erasing its detail.
+					game.draw_rect(rect,Color(DARK,.62))
+				else:
+					# Opaque fog prevents moving objects showing through unseen cells.
+					game.draw_rect(rect,DARK)
 			else:
 				var distance = Vector2(c-origin).length()/RANGE
 				game.draw_rect(rect,Color(DARK,.49*pow(distance,3)))

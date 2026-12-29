@@ -14,8 +14,9 @@ var sockets = []
 var rifle = Node3D.new()
 var walls = Node3D.new()
 var sections = {}
-var last_origin = Vector2i(-1,-1)
+var seen_count = -1
 var level = -1
+var built_pitch = -1.0
 var focus = Vector2(640,420)
 var zoom = 1.0
 
@@ -69,16 +70,17 @@ func tilt(step):
 	walls.scale.z = sin(deg_to_rad(49.0))/sin(pitch)
 
 func ground(p):
-	# The camera looks at the current world focus. Keeping the focus in world
-	# coordinates lets both renderers share the same scrolling/zoom transform.
-	return Vector3((p.x-focus.x)/UNIT,0,(p.y-focus.y)/(UNIT*sin(pitch)))
+	# Geometry uses one stable world coordinate system. The camera is translated
+	# to the current focus in sync(), so scrolling never leaves walls behind.
+	return Vector3((p.x-640)/UNIT,0,(p.y-420)/(UNIT*sin(pitch)))
 
 func build_walls(game):
 	for child in walls.get_children():
 		child.free()
 	level = game.revision
+	built_pitch = pitch
 	sections.clear()
-	last_origin = Vector2i(-1,-1)
+	seen_count = -1
 	var w = 64/UNIT
 	var d = w/sin(deg_to_rad(49.0))
 	for c in game.vault.wall_cells:
@@ -142,12 +144,16 @@ func sync(game):
 		focus = game.camera_focus
 		zoom = game.CAMERA_ZOOM
 	camera.size = size.y/UNIT/zoom
-	if level!=game.revision:
+	# Translate the camera rather than rebuilding or displacing world geometry.
+	# This keeps 3D walls, actors, sockets and the 2D camera on the same transform.
+	camera.position = Vector3(0,sin(pitch),cos(pitch))*55+ground(focus)
+	if level!=game.revision or not is_equal_approx(built_pitch,pitch):
 		build_walls(game)
-	if last_origin!=game.sight.origin:
-		last_origin = game.sight.origin
+	if seen_count!=game.dungeon.seen.size():
+		seen_count = game.dungeon.seen.size()
+		# Exploration memory, not transient visibility, controls wall presence.
 		for c in sections:
-			sections[c].visible = game.sight.visible.has(c)
+			sections[c].visible = game.dungeon.seen.has(c)
 	walls.visible = not game.inspecting
 	rifle.visible = not game.inspecting
 	if game.inspecting:
@@ -161,7 +167,8 @@ func sync(game):
 				place(game,counts,0,a.p,a.face,"move",game.stride,game.SCALES[0])
 				continue
 			var action = "move" if a.moving else "idle"
-			place(game,counts,a.kind,a.p,a.face,"attack" if a.attack>0 else action,.48-a.attack if a.attack>0 else a.anim,game.SCALES[a.kind])
+			var animation_time = a.walk if a.moving else a.anim
+			place(game,counts,a.kind,a.p,a.face,"attack" if a.attack>0 else action,.48-a.attack if a.attack>0 else animation_time,game.SCALES[a.kind])
 	for k in 4:
 		for i in range(counts[k],pool[k].size()):
 			pool[k][i].visible = false
