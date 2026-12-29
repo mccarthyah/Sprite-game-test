@@ -1,0 +1,6 @@
+[
+ {"id":"Marine","kind":"character","preset":"Siege"},
+ {"id":"Drone","kind":"alien","seed":53,"overrides":{"form":"Insectoid","crest":"Quills"}},
+ {"id":"Spitter","kind":"alien","seed":17,"overrides":{"form":"Serpentine"}},
+ {"id":"Brute","kind":"alien","seed":34,"overrides":{"form":"Quadruped"}}
+]

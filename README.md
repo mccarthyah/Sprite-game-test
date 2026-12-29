@@ -1,0 +1,65 @@
+# Riftwatch
+
+Open project.godot in Godot 4.7.2 and press F5. Use Left / Right and Enter to select a renderer. V switches live between sprites and animated 3D models. Both sets of assets are included. No generator installation is required to play.
+
+Automatic fire starts enabled. Move with WASD or the left stick and the soldier tracks the nearest visible alien with a clear shot. A gold ring marks the target. Hold the left mouse button to shoot at the pointer, or tilt the right stick to aim and fire. Release to resume automatic targeting. Press F or click the right stick to toggle manual mode. Space dashes in the movement direction or toward the pointer while standing still. Escape pauses. R ends the current run and opens the upgrade screen.
+
+## Five-minute survival
+
+Survive for five minutes of active play to get rescued from anywhere. Pause, inspection and the dungeon map freeze the timer. Each stage generates 16 connected rooms. Walk through cyan arrows to switch rooms. Sight extends six tiles and stops at walls and closed diagonal corners. Unexplored tiles are dark. Remembered terrain stays dim, while aliens disappear outside sight. The lower-left map records discovered connections. Press M or LB to toggle the detailed map. Gold tips show exits leading into unexplored rooms. Your map resets on each new stage. Crosses restore up to 30 HP once. The room keeps its remaining aliens and uncollected XP when you leave.
+
+Drones rush, spitters fire projectiles and brutes soak up damage. Swarms arrive more frequently as rescue approaches. Every fifth reinforcement wave is larger. Rescue opens the upgrade screen. Deploy to continue at full health in a new, harder dungeon. Death or ending the run sends the next deployment back to stage 1.
+
+Gold XP drops pull toward you within 135 pixels. Drones drop 2 XP, spitters 3 and brutes 5. Only collected XP carries over. Use Up/Down and Enter or D-pad and A after rescue, defeat or retiring to buy permanent ranks or deploy. Each skill has five ranks costing 40, 80, 120, 160 and 200 XP. Vitality adds 20 HP per rank, laser power adds 20% damage, rapid fire adds 15% fire rate, thrusters add 7% speed and XP magnet adds 48 pixels of reach.
+
+Collected XP and purchases save locally in user://career.cfg. Active runs reset on exit. On Windows the default profile location is %APPDATA%\Godot\app_userdata\Riftwatch\career.cfg.
+
+## Controller and Moonlight
+
+Run PlayFullscreen.cmd on the host, either from the streamed desktop or as a host launcher. It uses the local Godot 4.7.2 binary in the sibling character creator checkout, falling back to godot.exe on PATH. Set GODOT_EXE to override the binary. The game accepts controllers connected before launch or during a session.
+
+| Xbox layout | Action |
+| --- | --- |
+| D-pad left/right, then A | Select renderer and play |
+| Left stick | Move and face the direction of travel |
+| Right stick | Aim and fire in AUTO or aim in MANUAL |
+| Right stick click (R3) | Toggle AUTO / MANUAL |
+| RT or RB | Hold to fire manually |
+| A | Dash, or confirm a purchase or deployment |
+| D-pad up/down | Tilt 3D camera or select a skill |
+| LB | Toggle the exploration map |
+| X | Switch between sprites and 3D in place |
+| Y | Toggle inspection |
+| D-pad left/right and A in inspector | Rotate and cycle actions |
+| Start or B | Pause/resume or close inspection |
+| Back / View | End the run and spend XP |
+
+In 3D, use D-pad up/down or the keyboard up/down arrows in gameplay or inspection to tilt between 30°, 40°, 49° (default), 60°, 70°, 80° and 90° overhead. The chosen pitch lasts for the session. The floor grid remains fixed for comparisons.
+
+3D mode renders the generated rigs, their animation tracks, a hand-mounted rifle and 3D walls with an orthographic camera. Both modes share the same top-down movement, collision, floor, portals, effects and HUD. Controller disconnection pauses active combat.
+
+## Inspection
+
+Tab freezes the dungeon. Left and right cycle through 16 directions and Space cycles through idle, movement and attack. The gold ring tracks the hand or head socket and the dot shows the ground anchor. Tab returns to the dungeon.
+
+The soldier walks in the movement direction while the torso aims independently. The stride follows distance traveled, including backward movement. In combat the rifle fires from the hand without interrupting the walk. The inspector still shows the original jab attack. The original 128 px cells are enlarged in the inspector.
+
+## Replace the sprites and models
+
+Edit roster.json, retaining the four IDs and their actor kinds. Keep all three actions and 16 directions in options.json. Run the following in PowerShell from this project with a graphics driver available.
+
+```powershell
+./Bake.ps1 -Godot 'C:/path/to/Godot_v4.7.2-stable_win64_console.exe'
+```
+
+The default generator is the sibling Godot-3d-mech-generator checkout. Override it with -Generator if needed. Run Bake.ps1 with PowerShell 7. It exports the soldier with separate upper and lower layers and the aliens as whole sprites. The script replaces the four ZIPs after generation. Use -SoldierOnly to refresh just the soldier ZIP. It then runs export_models.gd inside the generator to save the four animated scenes in models/. Restart the game to reload. The ZIP reader and atlas helpers come from addons/character_forge in that checkout. For packaged builds include sprites/*.zip in the export preset's non-resource file filter.
+
+## Smoke test
+
+Run `godot --headless --path . --script test.gd` with a 4.7.2 debug/editor binary. Look for PASS. Omit --headless for rendered checks and preview PNGs. The test injects joypad events and checks both renderers, clip sampling, navigation, spawning, laser damage, death and room traversal, the five-minute rescue timer, permanent upgrades and harder redeployment.
+
+
+
+
+
+
