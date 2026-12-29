@@ -70,9 +70,11 @@ Then run:
 GODOT_EXE=/path/to/Godot_v4.7.2-stable_linux.x86_64 ./tools/export_web.sh
 ```
 
-The script writes `build/web/` and adds `.nojekyll`. Serve that directory over
-HTTP(S), rather than opening `index.html` as a file. The generated export and
-local Godot/Drive downloads are intentionally ignored by Git.
+The script writes `build/web/`, refreshes `docs/` for GitHub Pages, and adds
+`.nojekyll`. Serve the export over HTTP(S), rather than opening `index.html` as
+a file. Local Godot/Drive downloads and `build/` are ignored by Git; `docs/` is
+the checked-in Pages artifact. The workflow in `.github/workflows/pages.yml`
+deploys it on pushes to `arena/50eff634-sprite-game-test`.
 
 On a touchscreen the controls appear automatically; the first touch also
 enables them in browsers that do not report a touchscreen at startup.

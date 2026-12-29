@@ -26,5 +26,12 @@ fi
 rm -rf "$ROOT/build/web"
 mkdir -p "$ROOT/build/web"
 "$GODOT_EXE" --headless --path "$ROOT" --export-release Web "$ROOT/build/web/index.html"
+# Godot emits one extra blank line at EOF; keep generated text patches clean.
+sed -i.bak -e '${/^$/d}' "$ROOT/build/web/index.html"
+rm -f "$ROOT/build/web/index.html.bak"
 touch "$ROOT/build/web/.nojekyll"
-echo "Web export ready in $ROOT/build/web (serve over HTTP(S))."
+# Keep the checked-in Pages artifact in sync with the local export.
+rm -rf "$ROOT/docs"
+mkdir -p "$ROOT/docs"
+cp -a "$ROOT/build/web/." "$ROOT/docs/"
+echo "Web export ready in $ROOT/build/web and $ROOT/docs (serve over HTTP(S))."
