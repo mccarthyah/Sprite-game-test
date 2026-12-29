@@ -20,7 +20,8 @@ func _init(seed_value):
 	for y in 4:
 		for x in 4:
 			rooms[Vector2i(x,y)] = {"exits":[],"seen":{},"known":{},"visited":false,"rows":layout(),
-				"seed":rng.randi(),"drops":[],"med":rng.randf()<.38,"guards":[],"activated":false}
+				"seed":rng.randi(),"drops":[],"med":rng.randf()<.38,"magnet":false,"shield":false,
+				"guards":[],"activated":false}
 	rooms[START].med = false
 	# Grow one connected graph, then add shortcuts for circling the swarm.
 	var frontier = [START]
@@ -43,6 +44,25 @@ func _init(seed_value):
 			if rooms.has(c+d) and not d in rooms[c].exits and rng.randf()<.48:
 				connect_rooms(c,d)
 	build_world()
+	# Add new pickups after the original generation sequence so existing seeded
+	# layouts and health-cross placement remain unchanged. Use separate rooms
+	# whenever possible; health crosses retain their original loot mix.
+	var pickup_rooms = []
+	for c in rooms:
+		if c!=START and not rooms[c].med:
+			pickup_rooms.append(c)
+	if pickup_rooms.size()<2:
+		pickup_rooms.clear()
+		for c in rooms:
+			if c!=START:
+				pickup_rooms.append(c)
+	for i in 2:
+		var index = rng.randi_range(0,pickup_rooms.size()-1)
+		var c = pickup_rooms.pop_at(index)
+		if i==0:
+			rooms[c].magnet = true
+		else:
+			rooms[c].shield = true
 
 func origin(coord: Vector2i) -> Vector2i:
 	return Vector2i(coord.x*ROOM_STRIDE.x,coord.y*ROOM_STRIDE.y)

@@ -1,16 +1,16 @@
 # Riftwatch
 
-Open project.godot in Godot 4.7.2 and press F5. Use Left / Right and Enter to select a renderer. V switches live between sprites and animated 3D models. Both sets of assets are included. No generator installation is required to play.
+Open project.godot in Godot 4.7.2 and press F5. At the start of a run, use 1–4 or Up / Down to choose laser, machine gun, rocket launcher, or grenades; Left / Right selects a renderer and Enter starts. Touch players can tap the weapon cards and Play. V switches live between sprites and animated 3D models. Both sets of assets are included. No generator installation is required to play.
 
 Right-stick AUTO starts enabled, but the soldier never auto-targets or fires while idle. Tilt the right stick to aim and fire; returning it to center stops automatic fire. Hold the left mouse button, RT, or FIRE for an explicit shot, or tap the playfield for a quick shot. Press F or click the right stick to toggle AUTO / MANUAL; in MANUAL the right stick aims without firing. Space dashes in the movement direction or toward the pointer while standing still. Escape pauses. R ends the current run and opens the upgrade screen.
 
 ## Five-minute survival
 
-Survive for five minutes of active play to get rescued from anywhere. Pause, inspection and the dungeon map freeze the timer. Each stage generates 16 sectors in one continuous dungeon. Three-tile-wide carved corridors connect the sectors; walking through a doorway never reloads the level or teleports the player. The camera follows the player at 1.25× zoom. Sight extends eight tiles and stops at walls and closed diagonal corners. Unexplored tiles are dark. Remembered terrain stays revealed and dim, while aliens disappear outside line of sight; visible monsters have brighter tint and ground markers. The lower-left map records discovered corridors and remains revealed as you explore. Press M or LB to toggle the detailed map. Gold tips show exits leading into unexplored sectors. Your map resets on each new stage. Crosses restore up to 30 HP once. Each sector keeps its remaining aliens and uncollected XP when you leave.
+Survive for five minutes of active play to get rescued from anywhere. Pause, inspection and the dungeon map freeze the timer. Each stage generates 16 sectors in one continuous dungeon. Three-tile-wide carved corridors connect the sectors; walking through a doorway never reloads the level or teleports the player. The camera follows the player at 1.25× zoom. Fog of war is removed: the full dungeon, walls, aliens, and loot are visible without line-of-sight hiding. Press M or LB to toggle the detailed full-dungeon map. Crosses restore up to 30 HP once. Gold magnet pickups increase XP attraction by 180 pixels for the rest of the run, and shield pickups block damage for exactly 30 seconds of active play. Each sector keeps its remaining aliens and uncollected XP when you leave.
 
-Drones rush, spitters fire projectiles and brutes soak up damage. Swarms arrive more frequently as rescue approaches. Every fifth reinforcement wave is larger. Rescue opens the upgrade screen. Deploy to continue at full health in a new, harder dungeon. Death or ending the run sends the next deployment back to stage 1.
+Laser is a precise hitscan, machine gun fires rapidly with slight spread, rocket launcher fires an impact projectile with blast damage, and grenades use a timed area blast. Drones rush, spitters fire projectiles and brutes soak up damage. Swarms arrive more frequently as rescue approaches. Every fifth reinforcement wave is larger. Rescue opens the upgrade screen. Deploy to continue at full health in a new, harder dungeon with the chosen weapon. Death or ending the run sends the next deployment back to stage 1 and the weapon choice screen.
 
-Gold XP drops pull toward you within 135 pixels. Drones drop 2 XP, spitters 3 and brutes 5. Only collected XP carries over. Use Up/Down and Enter or D-pad and A after rescue, defeat or retiring to buy permanent ranks or deploy. Each skill has five ranks costing 40, 80, 120, 160 and 200 XP. Vitality adds 20 HP per rank, laser power adds 20% damage, rapid fire adds 15% fire rate, thrusters add 7% speed and XP magnet adds 48 pixels of reach.
+Gold XP drops pull toward you within 135 pixels, plus the permanent XP-magnet upgrade and any run-long magnet pickup. Drones drop 2 XP, spitters 3 and brutes 5. Only collected XP carries over. Use Up/Down and Enter or D-pad and A after rescue, defeat or retiring to buy permanent ranks or deploy. Each skill has five ranks costing 40, 80, 120, 160 and 200 XP. Vitality adds 20 HP per rank, laser power adds 20% damage, rapid fire adds 15% fire rate, thrusters add 7% speed and XP magnet adds 48 pixels of reach.
 
 Collected XP and purchases save locally in user://career.cfg. Active runs reset on exit. On Windows the default profile location is %APPDATA%\Godot\app_userdata\Riftwatch\career.cfg.
 
@@ -20,14 +20,14 @@ Run PlayFullscreen.cmd on the host, either from the streamed desktop or as a hos
 
 | Xbox layout | Action |
 | --- | --- |
-| D-pad left/right, then A | Select renderer and play |
+| D-pad left/right | Select renderer at the start of a run |
 | Left stick | Move and face the direction of travel |
 | Right stick | Aim and fire in AUTO or aim in MANUAL |
 | Right stick click (R3) | Toggle AUTO / MANUAL |
 | RT or RB | Hold to fire manually |
-| A | Dash, or confirm a purchase or deployment |
-| D-pad up/down | Tilt 3D camera or select a skill |
-| LB | Toggle the exploration map |
+| A | Start, dash, or confirm a purchase or deployment |
+| D-pad up/down | Choose a weapon at the start; tilt the 3D camera or select a skill in play |
+| LB | Toggle the full-dungeon map |
 | X | Switch between sprites and 3D in place |
 | Y | Toggle inspection |
 | D-pad left/right and A in inspector | Rotate and cycle actions |
@@ -92,23 +92,28 @@ enables them in browsers that do not report a touchscreen at startup.
 | MAP | Toggle the dungeon map |
 | II | Pause or resume through the touch menu |
 
-Touch menus support renderer selection and Play, skill purchases and Deploy,
-Resume and End run, map close, and inspector rotation/animation/return.
+Touch menus support weapon-card and renderer selection, Play, skill purchases
+and Deploy, Resume and End run, map close, and inspector
+rotation/animation/return.
 Keyboard, mouse and controller input remain available.
 
 ## Smoke test
 
 Run `godot --headless --path . --script test.gd`,
-`godot --headless --path . --script touch_test.gd`, and
-`godot --headless --path . --script gameplay_test.gd` with a 4.7.2 debug/editor
-binary. Look for PASS. Omit `--headless` for rendered checks and preview PNGs.
-The first test injects joypad events and checks both renderers, clip sampling,
-right-stick-only auto-fire, global corridor connectivity, persistent reveal,
-spawning, laser damage, death, the five-minute rescue timer, permanent upgrades
-and harder redeployment. The gameplay regression walks a complete corridor
-without a position jump, checks the scrolling 3D camera and persistent revealed
-walls, and verifies monster animation frames and 3D travel clip phases. The touch
-test covers multi-touch movement, aim/fire, AUTO-off behavior, dash and touch menus.
+`godot --headless --path . --script touch_test.gd`,
+`godot --headless --path . --script gameplay_test.gd`, and
+`godot --headless --path . --script weapon_pickup_test.gd` with a 4.7.2
+debug/editor binary. Look for PASS and inspect for script errors. Omit
+`--headless` for rendered checks and preview PNGs. The first test injects joypad
+events and checks both renderers, clip sampling, right-stick-only auto-fire,
+global corridor connectivity, full-world visibility, spawning, weapon damage,
+death, the five-minute rescue timer, permanent upgrades and harder redeployment.
+The gameplay regression walks a complete corridor without a position jump,
+checks the scrolling 3D camera and full-world walls, and verifies monster
+animation frames and 3D travel clip phases. The touch test covers weapon cards,
+multi-touch movement, aim/fire, AUTO-off behavior, dash and touch menus. The
+weapon/pickup test covers all four weapons, health, run-long magnet boost, and
+the exact 30-second shield expiry.
 
 
 

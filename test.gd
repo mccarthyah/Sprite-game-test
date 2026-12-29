@@ -73,6 +73,10 @@ func run():
 	button(game,JOY_BUTTON_BACK)
 	assert(game.state=="retired")
 	button(game,JOY_BUTTON_A)
+	assert(game.selecting)
+	game.press(KEY_1)
+	button(game,JOY_BUTTON_A)
+	assert(not game.selecting and game.state=="play")
 	game.connection(0,false)
 	game.mouse = Vector2(830,415)
 	await process_frame
@@ -158,14 +162,14 @@ func run():
 	game.transition(Vector2(-d))
 	assert(game.room==initial and game.hero.p==before_transition)
 	assert(game.dungeon.seen.has_all(first_view.keys()))
-	print("Continuous corridors, persistent reveal memory and map pause verified")
+	assert(game.sight.visible.size()==game.dungeon.WORLD_SIZE.x*game.dungeon.WORLD_SIZE.y)
+	print("Continuous corridors, full-world visibility and map pause verified")
 	game.hero.p = game.vault.center(game.dungeon.room_center(game.room))
 	var foe = game.unit(1,game.hero.p+Vector2(120,0))
 	game.enemies.clear()
 	game.enemies.append(foe)
 	game.sight.revision = -1
 	game.sight.update(game)
-	game.sight.visible[game.vault.cell(foe.p)] = true
 	game.mouse = foe.p-Vector2(0,15)
 	game.hero.face = Vector2.RIGHT
 	for i in 3:
@@ -181,7 +185,10 @@ func run():
 	game.hurt(100)
 	assert(game.state=="dead")
 	game.press(KEY_ENTER)
-	assert(game.depth==0 and game.career.xp==2)
+	assert(game.selecting and game.depth==0 and game.career.xp==2)
+	game.press(KEY_1)
+	game.press(KEY_ENTER)
+	assert(not game.selecting and game.state=="play")
 	game.press(KEY_ESCAPE)
 	game._physics_process(1.0/60)
 	assert(game.remaining==300)

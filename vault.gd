@@ -29,8 +29,8 @@ func build_world(dungeon, depth: int):
 	lamps.clear()
 	room_centers.clear()
 	world_size = dungeon.WORLD_SIZE
-	# Keep a shared reference to permanent exploration memory. The vault draws
-	# revealed masonry even when it is no longer in the current sight cone.
+	# Fog of war is disabled. Keep the compatibility reference, but render all
+	# masonry regardless of exploration or line of sight.
 	lit_cells = dungeon.seen
 	for y in world_size.y:
 		for x in world_size.x:
@@ -123,7 +123,7 @@ func _draw():
 			if i%6 == 0:
 				draw_polyline([p+v*83,p+v.rotated(.78)*48,p+v.rotated(1.57)*83],ink,2,true)
 	for c in wall_cells:
-		if not lit_cells.has(c) or not view_rect.grow(128).has_point(center(c)):
+		if not view_rect.grow(128).has_point(center(c)):
 			continue
 		var p = center(c)-Vector2(32,32)
 		for i in 5:
@@ -132,7 +132,7 @@ func _draw():
 	if not show_masonry:
 		return
 	for c in wall_cells:
-		if not lit_cells.has(c) or not view_rect.grow(128).has_point(center(c)):
+		if not view_rect.grow(128).has_point(center(c)):
 			continue
 		var p = center(c)-Vector2(32,32)
 		rng.seed = floor_seed + c.x + 91*c.y
@@ -145,7 +145,7 @@ func _draw():
 			box(p+Vector2(9,-5),Vector2(46,30),Color("424359"))
 			draw_rect(Rect2(p+Vector2(12,-2),Vector2(40,24)),Color("858095"),false,2)
 	for p in lamps:
-		if not lit_cells.has(cell(p)) or not view_rect.grow(64).has_point(p):
+		if not view_rect.grow(64).has_point(p):
 			continue
 		box(p-Vector2(8,3),Vector2(16,29),Color("151222"))
 		box(p-Vector2(5,1),Vector2(10,23),Color("8c5036"))

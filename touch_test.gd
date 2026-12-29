@@ -26,6 +26,10 @@ func run():
 	root.add_child(game)
 	await process_frame
 	assert(game.touch != null)
+	# Every weapon card is touch-accessible; finish on laser for the combat checks.
+	for i in [3,2,1,0]:
+		tap(game,20+i,game.WEAPON_RECTS[i].get_center())
+		assert(game.weapon==i)
 	# Renderer selection and Play are touch-accessible too.
 	tap(game,1,Vector2(800,410))
 	assert(game.use_models)
@@ -114,5 +118,5 @@ func run():
 	game.queue_free()
 	await process_frame
 	await create_timer(.4).timeout
-	print("PASS touch: multi-touch movement, aim/fire, dash and menus")
+	print("PASS touch: weapon choice, multi-touch movement, aim/fire, dash and menus")
 	quit()

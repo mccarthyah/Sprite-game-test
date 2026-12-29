@@ -42,7 +42,7 @@ func check_camera_projection(game):
 		assert(projected.distance_to(game.world_to_screen(p))<1.0)
 
 
-func check_persistent_3d(game):
+func check_full_world_3d(game):
 	game.change_mode(true)
 	game.start(0)
 	game.selecting = false
@@ -52,8 +52,8 @@ func check_persistent_3d(game):
 	game.update_camera()
 	game.stage.sync(game)
 	var remembered_cell = Vector2i(-1,-1)
-	for c in game.dungeon.seen:
-		if game.vault.wall_cells.has(c):
+	for c in game.vault.wall_cells:
+		if game.vault.view_rect.grow(256).has_point(game.vault.center(c)):
 			remembered_cell = c
 			break
 	assert(remembered_cell!=Vector2i(-1,-1))
@@ -66,20 +66,19 @@ func check_persistent_3d(game):
 	game.update_camera()
 	game.stage.sync(game)
 	assert(game.dungeon.seen.has(remembered_cell))
-	assert(not game.sight.visible.has(remembered_cell))
+	assert(game.sight.visible.has(remembered_cell))
 	assert(game.vault.lit_cells.has(remembered_cell))
-	# Return to the remembered area, then remove only transient visibility.
-	# The wall must still be rendered because exploration memory is permanent.
+	# Return to the original view and verify that even an emptied compatibility
+	# visibility map cannot hide walls: fog and line-of-sight gating are gone.
 	game.hero.p = remembered_position
 	game.sight.revision = -1
 	game.sight.update(game)
-	game.sight.visible.erase(remembered_cell)
+	game.sight.visible.clear()
 	game.update_camera()
 	game.stage.sync(game)
-	assert(not game.sight.visible.has(remembered_cell))
 	assert(game.stage.sections[remembered_cell].visible)
 	check_camera_projection(game)
-	print("Scrolling 3D camera and persistent revealed walls verified")
+	print("Scrolling 3D camera and full-world walls verified")
 
 
 func clear_foe_position(game, desired_distance: float) -> Vector2:
@@ -106,7 +105,6 @@ func check_monster_walk(game, kind: int):
 	game.enemies.append(foe)
 	game.sight.revision = -1
 	game.sight.update(game)
-	game.sight.visible[game.vault.cell(foe.p)] = true
 	game.auto_fire = false
 	game.using_pad = false
 	game.axes.clear()
@@ -153,8 +151,9 @@ func run():
 	assert(game.revision==world_revision)
 	assert(game.dungeon.seen.has_all(remembered.keys()))
 	assert(game.vault.lit_cells.has_all(remembered.keys()))
-	print("Continuous corridor walk and persistent reveal verified")
-	check_persistent_3d(game)
+	assert(game.sight.visible.size()==game.dungeon.WORLD_SIZE.x*game.dungeon.WORLD_SIZE.y)
+	print("Continuous corridor walk and full-world visibility verified")
+	check_full_world_3d(game)
 	game.start(0)
 	game.selecting = false
 	game.state = "play"

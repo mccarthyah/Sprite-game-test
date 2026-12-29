@@ -147,11 +147,11 @@ func sync(game):
 	camera.position = Vector3(0,sin(pitch),cos(pitch))*55+ground(focus)
 	if level!=game.revision or not is_equal_approx(built_pitch,pitch):
 		build_walls(game)
-	# Keep revealed walls in memory, but cull geometry outside the camera view.
-	# This bounds WebGL work without forgetting terrain as the player moves.
+	# Fog is disabled, so show every wall in the camera view and cull only
+	# off-screen geometry to bound WebGL work.
 	var view = game.vault.view_rect.grow(256)
 	for c in sections:
-		sections[c].visible = game.dungeon.seen.has(c) and view.has_point(game.vault.center(c))
+		sections[c].visible = view.has_point(game.vault.center(c))
 	walls.visible = not game.inspecting
 	rifle.visible = not game.inspecting
 	if game.inspecting:
@@ -159,8 +159,6 @@ func sync(game):
 			place(game,counts,k,Vector2(178+k*308,491),Vector2.DOWN.rotated(-TAU*game.direction/16),["idle","move","attack"][game.pose],game.preview_time,2.35)
 	else:
 		for a in [game.hero]+game.enemies:
-			if a.kind!=0 and not game.sight.visible.has(game.vault.cell(a.p)):
-				continue
 			if a.kind==0 and a.moving:
 				place(game,counts,0,a.p,a.face,"move",game.stride,game.SCALES[0])
 				continue

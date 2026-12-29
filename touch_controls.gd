@@ -25,7 +25,7 @@ const PAUSE_RECT = Rect2(1130,82,110,44)
 const CAM_UP_RECT = Rect2(560,82,70,44)
 const CAM_DOWN_RECT = Rect2(640,82,70,44)
 
-const PLAY_RECT = Rect2(490,485,300,70)
+const PLAY_RECT = Rect2(490,625,300,64)
 const RESUME_RECT = Rect2(440,500,400,70)
 const END_RECT = Rect2(440,590,400,70)
 const DEPLOY_RECT = Rect2(288,610,704,65)
@@ -186,6 +186,10 @@ func _menu_press(p: Vector2) -> bool:
 		return false
 	if game.selecting:
 		reset()
+		for i in game.WEAPON_RECTS.size():
+			if game.WEAPON_RECTS[i].has_point(p):
+				game.weapon = i
+				return true
 		if Rect2(326,365,304,92).has_point(p):
 			game.change_mode(false)
 		elif Rect2(650,365,304,92).has_point(p):
@@ -294,7 +298,7 @@ func _draw():
 		return
 	if game.selecting:
 		_button(PLAY_RECT,"PLAY")
-		_text(Vector2(640,635),"Tap a renderer, then Play",16,DIM)
+		_text(Vector2(640,715),"Tap weapon, renderer, Play",16,DIM)
 		return
 	if game.state in ["dead","rescued","retired"]:
 		_button(DEPLOY_RECT,"DEPLOY",game.choice==game.career.NAMES.size())

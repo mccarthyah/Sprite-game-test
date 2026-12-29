@@ -14,6 +14,10 @@ const DURATION = 300.0
 const CAMERA_ZOOM = 1.25
 const CAMERA_CENTER = Vector2(640,420)
 const PLAYFIELD_RECT = Rect2(32,82,1216,704)
+const WEAPON_NAMES = ["Laser","Machine gun","Rocket launcher","Grenades"]
+const WEAPON_RECTS = [Rect2(110,525,250,70),Rect2(380,525,250,70),Rect2(650,525,250,70),Rect2(920,525,250,70)]
+const SHIELD_DURATION = 30.0
+const MAGNET_BOOST = 180.0
 var profile = "user://career.cfg"
 var career
 var dungeon
@@ -25,6 +29,9 @@ var remaining = DURATION
 var next_wave = 0.0
 var wave = 0
 var choice = 0
+var weapon = 0
+var magnet_boost = false
+var shield_time = 0.0
 var earned = 0
 var rescue_time = 0.0
 @onready var vault = $Vault
@@ -55,6 +62,8 @@ var touch
 var orbs = []
 var sparks = []
 var beams = []
+var projectiles = []
+var explosions = []
 var flow = {}
 var hero: Dictionary
 var stride = 0.0
@@ -143,6 +152,10 @@ func unit(kind, p):
 
 func start(level):
 	depth = level
+	if level==0:
+		# Pickups last for the current run; a new run starts with a clean slate.
+		magnet_boost = false
+		shield_time = 0.0
 	stride = 0.0
 	legs = Vector2.RIGHT
 	kills = 0
@@ -170,7 +183,7 @@ func enter(coord,travel):
 	room = coord
 	revision += 1
 	flow.clear()
-	for group in [orbs,sparks,beams]:
+	for group in [orbs,sparks,beams,projectiles,explosions]:
 		group.clear()
 	var local = Dungeon.MID if travel==Vector2i.ZERO else dungeon.door(-travel)+travel
 	hero.p = vault.center(dungeon.global_cell(coord,local))
@@ -249,7 +262,18 @@ func clock_step(dt):
 		next_wave += wave_delay()
 
 func magnet():
-	return 135+48*career.ranks[4]
+	return 135+48*career.ranks[4]+(MAGNET_BOOST if magnet_boost else 0)
+
+func pickup_position(coord: Vector2i, kind: String) -> Vector2:
+	var p = vault.center(dungeon.room_center(coord))
+	if kind=="magnet":
+		return p+Vector2(-42,0)
+	if kind=="shield":
+		return p+Vector2(42,0)
+	return p
+
+func update_shield(dt):
+	shield_time = maxf(0.0,shield_time-dt)
 
 func loot(dt):
 	var gained = 0
@@ -260,6 +284,18 @@ func loot(dt):
 			data.med = false
 			hero.hp = mini(hero.max,hero.hp+30)
 			burst(hero.p,CYAN,14)
+			sound(640)
+		var magnet_pickup = pickup_position(coord,"magnet")
+		if data.magnet and hero.p.distance_to(magnet_pickup)<40:
+			data.magnet = false
+			magnet_boost = true
+			burst(magnet_pickup,GOLD,18)
+			sound(640)
+		var shield_pickup = pickup_position(coord,"shield")
+		if data.shield and hero.p.distance_to(shield_pickup)<40:
+			data.shield = false
+			shield_time = SHIELD_DURATION
+			burst(shield_pickup,CYAN,18)
 			sound(640)
 		for gem in data.drops.duplicate():
 			if gem.p.distance_to(hero.p)<=magnet():
@@ -295,7 +331,14 @@ func workshop_input(key):
 		choice = posmod(choice+(-1 if key in [KEY_UP,KEY_W] else 1),career.NAMES.size()+1)
 	if key in [KEY_ENTER,KEY_SPACE]:
 		if choice==career.NAMES.size():
-			start(depth+1 if state=="rescued" else 0)
+			if state=="rescued":
+				start(depth+1)
+			else:
+				# Each new run returns to the weapon/renderer opening screen;
+				# rescued stages keep the weapon chosen for that run.
+				selecting = true
+				weapon = 0
+				start(0)
 		elif career.buy(choice):
 			sound(640)
 		else:
@@ -403,6 +446,12 @@ func _input(event):
 			JOY_BUTTON_DPAD_LEFT:KEY_LEFT,JOY_BUTTON_DPAD_RIGHT:KEY_RIGHT}
 		press(bindings.get(event.button_index,KEY_NONE))
 		return
+	if event is InputEventMouseButton and event.pressed and selecting and touch:
+		# The same menu hit targets work for mouse and touch without turning a
+		# menu click into an explicit gameplay shot.
+		if touch._menu_press(event.position):
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
 		if event is InputEventMouseButton or not using_pad or event.relative.length()>1:
 			using_pad = false
@@ -425,14 +474,20 @@ func press(key):
 		return
 	if state=="rescue":
 		return
-	if use_models and key in [KEY_UP,KEY_DOWN]:
+	if use_models and not selecting and key in [KEY_UP,KEY_DOWN]:
 		stage.tilt(1 if key==KEY_UP else -1)
 		stage.sync(self)
 		return
 	if selecting:
-		if key in [KEY_LEFT,KEY_RIGHT,KEY_V]:
+		# Number keys provide direct weapon choice; arrows cycle the same four
+		# options. Renderer selection remains on the left/right controls.
+		if key in [KEY_1,KEY_2,KEY_3,KEY_4]:
+			weapon = key-KEY_1
+		elif key in [KEY_UP,KEY_DOWN]:
+			weapon = posmod(weapon+(-1 if key==KEY_UP else 1),WEAPON_NAMES.size())
+		elif key in [KEY_LEFT,KEY_RIGHT,KEY_V]:
 			change_mode(not use_models if key==KEY_V else key==KEY_RIGHT)
-		if key in [KEY_SPACE,KEY_ENTER]:
+		elif key in [KEY_SPACE,KEY_ENTER]:
 			selecting = false
 			state = "play"
 		return
@@ -519,6 +574,10 @@ func burst(p,color,n):
 		sparks.append([p,Vector2.RIGHT.rotated(randf()*TAU)*randf_range(40,210),color,randf_range(.12,.38)])
 
 func hurt(amount):
+	if shield_time>0:
+		burst(hero.p,CYAN,8)
+		sound(640)
+		return
 	if immunity>0:
 		return
 	immunity = .65
@@ -555,9 +614,89 @@ func frame(actor):
 		t = .48-actor.attack
 	return sets[actor.kind].sample(action,actor.face,t)
 
+func damage_enemy(target, amount: float):
+	if target==null or not enemies.has(target):
+		return
+	target.hp -= amount
+	target.flash = .08
+	if target.hp>=.0001:
+		return
+	burst(target.p,VIOLET,26)
+	sound(240)
+	var target_room = dungeon.room_at(vault.cell(target.p))
+	dungeon.rooms[target_room].drops.append({"p":target.p,"value":[0,2,3,5][target.kind],"pull":false})
+	enemies.erase(target)
+	kills += 1
+
+func fire_hitscan(start_pos: Vector2, dir: Vector2, damage: float, color: Color):
+	var end = start_pos
+	var target = null
+	var world_bounds = Rect2(vault.BASE,Vector2(vault.world_size)*vault.TILE)
+	for i in 250:
+		end += dir*6
+		if not world_bounds.has_point(end) or vault.walls.has(vault.cell(end)):
+			break
+		for e in enemies:
+			if end.distance_to(e.p-Vector2(0,15))<[0,23,23,31,34][e.kind]:
+				target = e
+				break
+		if target:
+			break
+	beams.append([start_pos,end,.088,color])
+	burst(end,color,4)
+	if target:
+		damage_enemy(target,damage)
+
+func launch_projectile(start_pos: Vector2, dir: Vector2):
+	if weapon==2:
+		projectiles.append({"p":start_pos,"v":dir*470.0,"kind":"rocket","life":2.2,
+			"radius":92.0,"damage":5.0+depth*.5})
+	else:
+		projectiles.append({"p":start_pos,"v":dir*330.0,"kind":"grenade","life":.75,
+			"radius":128.0,"damage":7.0+depth})
+	burst(start_pos,GOLD,6)
+
+func explode_projectile(projectile):
+	var p = projectile.p
+	explosions.append({"p":p,"radius":projectile.radius,"time":.32,"duration":.32})
+	burst(p,GOLD,20)
+	sound(90)
+	for e in enemies.duplicate():
+		if e.p.distance_to(p)<=projectile.radius:
+			damage_enemy(e,projectile.damage)
+
+func update_projectiles(dt: float):
+	var world_bounds = Rect2(vault.BASE,Vector2(vault.world_size)*vault.TILE)
+	for projectile in projectiles.duplicate():
+		var previous = projectile.p
+		projectile.p += projectile.v*dt
+		projectile.life -= dt
+		var remove = false
+		if projectile.kind=="rocket":
+			if not world_bounds.has_point(projectile.p) or blocked(projectile.p,5):
+				explode_projectile(projectile)
+				remove = true
+			else:
+				for e in enemies:
+					if projectile.p.distance_to(e.p-Vector2(0,15))<28:
+						explode_projectile(projectile)
+						remove = true
+						break
+		elif blocked(projectile.p,5):
+			# Grenades stop at masonry but still explode on their fuse.
+			projectile.p = previous
+			projectile.v = Vector2.ZERO
+		if projectile.life<=0 and not remove:
+			explode_projectile(projectile)
+			remove = true
+		if remove:
+			projectiles.erase(projectile)
+	for explosion in explosions.duplicate():
+		explosion.time -= dt
+		if explosion.time<=0:
+			explosions.erase(explosion)
+
 func shoot():
-	hero.cool = .105/(1+.15*career.ranks[2])
-	sound(1300)
 	var start_pos = hero.p+frame(hero).socket*SOLDIER_SCALE
 	if use_models:
 		stage.sync(self)
@@ -565,32 +704,22 @@ func shoot():
 	var dir = start_pos.direction_to(mouse)
 	if dir==Vector2.ZERO:
 		dir = hero.face
-	var end = start_pos
-	var target = null
-	var targets = enemies.filter(func(e): return sight.visible.has(vault.cell(e.p)))
-	var world_bounds = Rect2(vault.BASE,Vector2(vault.world_size)*vault.TILE)
-	for i in 250:
-		end += dir*6
-		if not world_bounds.has_point(end) or vault.walls.has(vault.cell(end)):
-			break
-		for e in targets:
-			if end.distance_to(e.p-Vector2(0,15))<[0,23,23,31,34][e.kind]:
-				target = e
-				break
-		if target:
-			break
-	beams.append([start_pos,end,.088])
-	burst(end,CYAN,4)
-	if target:
-		target.hp -= 1+.2*career.ranks[1]
-		target.flash = .08
-		if target.hp<.0001:
-			burst(target.p,VIOLET,26)
-			sound(240)
-			var target_room = dungeon.room_at(vault.cell(target.p))
-			dungeon.rooms[target_room].drops.append({"p":target.p,"value":[0,2,3,5][target.kind],"pull":false})
-			enemies.erase(target)
-			kills += 1
+	if weapon==2:
+		hero.cool = .72/(1+.15*career.ranks[2])
+		sound(240)
+		launch_projectile(start_pos,dir)
+		return
+	if weapon==3:
+		hero.cool = 1.05/(1+.15*career.ranks[2])
+		sound(240)
+		launch_projectile(start_pos,dir)
+		return
+	hero.cool = (.065 if weapon==1 else .105)/(1+.15*career.ranks[2])
+	sound(1300)
+	if weapon==1:
+		dir = dir.rotated(randf_range(-.045,.045))
+	var damage = (.65 if weapon==1 else 1.0)*(1+.2*career.ranks[1])
+	fire_hitscan(start_pos,dir,damage,GOLD if weapon==1 else CYAN)
 
 func swarm(dt):
 	routes()
@@ -607,7 +736,7 @@ func swarm(dt):
 			if not clear_path(e.p,dest,15):
 				dest = vault.center(c)
 		e.face = e.p.direction_to(dest)
-		var ranged = e.kind==2 and visible and dist<345 and sight.visible.has(c)
+		var ranged = e.kind==2 and visible and dist<345
 		e.moving = not ranged and dist>30
 		var v = e.face*[0,89,62,51][e.kind]*(1+.35*pressure()+.08*depth) if e.moving else Vector2.ZERO
 		for other in enemies:
@@ -676,6 +805,7 @@ func _physics_process(dt):
 	if state!="play":
 		return
 	elapsed += dt
+	update_shield(dt)
 	for actor in enemies+[hero]:
 		actor.anim += dt
 	var motion = move_input()
@@ -686,13 +816,15 @@ func _physics_process(dt):
 	clock_step(dt)
 	if state!="play":
 		return
-	for group in [beams,sparks]:
-		for item in group.duplicate():
-			item[-1] -= dt
-			if item.size()==4:
-				item[0] += item[1]*dt
-			if item[-1]<=0:
-				group.erase(item)
+	for beam in beams.duplicate():
+		beam[2] -= dt
+		if beam[2]<=0:
+			beams.erase(beam)
+	for spark in sparks.duplicate():
+		spark[3] -= dt
+		spark[0] += spark[1]*dt
+		if spark[3]<=0:
+			sparks.erase(spark)
 	immunity -= dt
 	recharge -= dt
 	dash -= dt
@@ -712,6 +844,7 @@ func _physics_process(dt):
 	update_stride(hero.p-previous)
 	if fire and hero.cool<=0:
 		shoot()
+	update_projectiles(dt)
 	loot(dt)
 	swarm(dt)
 	if state=="play":
@@ -739,6 +872,9 @@ func draw_actor(a):
 	if player:
 		light(p,CYAN,84,.22)
 		ring(p,29,CYAN)
+		if shield_time>0:
+			light(p,CYAN,58,.28)
+			ring(p,38+sin(elapsed*5)*2,CYAN)
 		var v = a.face
 		draw_colored_polygon([p+v*39,p+v*29+v.orthogonal()*6,p+v*29-v.orthogonal()*6],CYAN)
 	else:
@@ -782,7 +918,8 @@ func _draw():
 	var world_scale = Vector2.ONE*CAMERA_ZOOM
 	draw_set_transform(camera_offset,0,world_scale)
 	draw_loot()
-	var actors = enemies.filter(func(e): return sight.visible.has(vault.cell(e.p)))+[hero]
+	var actors = enemies.duplicate()
+	actors.append(hero)
 	actors.sort_custom(func(a,b):return a.p.y<b.p.y)
 	for a in actors:
 		draw_set_transform(camera_offset+a.p*CAMERA_ZOOM,0,Vector2(CAMERA_ZOOM,CAMERA_ZOOM*.48))
@@ -795,7 +932,7 @@ func _draw():
 		draw_texture(stage.get_texture(),Vector2.ZERO)
 		draw_set_transform(camera_offset,0,world_scale)
 	for p in vault.lamps:
-		if not sight.visible.has(vault.cell(p)) or not vault.view_rect.grow(160).has_point(p):
+		if not vault.view_rect.grow(160).has_point(p):
 			continue
 		var flicker = sin(elapsed*9+p.x+p.y)
 		light(p,Color("ff832d"),122+9*flicker,.45)
@@ -805,16 +942,30 @@ func _draw():
 		for i in 3:
 			draw_circle(p+Vector2(sin(i*2+elapsed*3)*9,-fmod(elapsed*25+i*14,42)),1.6,GOLD)
 	for orb in orbs:
-		if not sight.visible.has(vault.cell(orb[0])):
-			continue
 		light(orb[0],PINK,38,.85)
 		draw_circle(orb[0],8,PINK)
 		draw_circle(orb[0],4,WHITE)
 	for b in beams:
+		var beam_color = b[3] if b.size()>3 else CYAN
 		for w in [17,8,4]:
-			draw_line(b[0],b[1],Color(CYAN,b[2]*11*4/w),w,true)
+			draw_line(b[0],b[1],Color(beam_color,b[2]*11*4/w),w,true)
 		draw_line(b[0],b[1],Color.WHITE,2,true)
-		light(b[1],CYAN,38,.86)
+		light(b[1],beam_color,38,.86)
+	for projectile in projectiles:
+		var p = projectile.p
+		if projectile.kind=="rocket":
+			light(p,GOLD,48,.72)
+			draw_line(p,p-projectile.v.normalized()*22,PINK,7,true)
+			draw_circle(p,7,GOLD)
+			draw_circle(p,3,WHITE)
+		else:
+			light(p,GOLD,28,.45)
+			draw_circle(p,8,GOLD)
+			draw_arc(p,11,0,TAU*clampf(projectile.life/.75,0,1),24,CYAN,2,true)
+	for explosion in explosions:
+		var progress = 1.0-explosion.time/explosion.duration
+		light(explosion.p,GOLD,explosion.radius*.65,.35*(1-progress))
+		ring(explosion.p,explosion.radius*progress,Color(GOLD,1-progress))
 	for s in sparks:
 		draw_line(s[0],s[0]+s[1]*.035,Color(s[2],minf(1,s[3]*7)),3,true)
 	sight.shade(self)
@@ -830,7 +981,6 @@ func _draw():
 		return
 	if selecting:
 		draw_rect(Rect2(0,0,1280,840),Color(.02,.03,.07,.74))
-		label(Vector2(0,589),"Survive five minutes for rescue. Follow cyan arrows and collect gold XP.",19,WHITE,1280,1)
 		label(Vector2(0,305),"R I F T W A T C H",44,WHITE,1280,1)
 		for i in 2:
 			var x = 326+i*324
@@ -838,8 +988,20 @@ func _draw():
 			draw_rect(Rect2(x,365,304,92),Color("153448") if active else Color("121b2e"))
 			draw_rect(Rect2(x,365,304,92),CYAN if active else DIM,false,2)
 			label(Vector2(x,421),["2D   /   Sprites","3D   /   Models"][i],26,WHITE if active else DIM,304,1)
+		label(Vector2(0,500),"CHOOSE YOUR WEAPON",20,GOLD,1280,1)
+		var descriptions = ["Precise hitscan","Rapid fire","Impact blast","Timed area blast"]
+		for i in WEAPON_RECTS.size():
+			var rect = WEAPON_RECTS[i]
+			var active = i==weapon
+			draw_rect(rect,Color("204258") if active else Color("121b2e"))
+			draw_rect(rect,CYAN if active else DIM,false,2)
+			label(Vector2(rect.position.x+14,rect.position.y+29),str(i+1),22,CYAN if active else DIM)
+			label(Vector2(rect.position.x+42,rect.position.y+29),WEAPON_NAMES[i],20,WHITE if active else DIM)
+			label(Vector2(rect.position.x+14,rect.position.y+55),descriptions[i],14,DIM)
+		label(Vector2(0,615),"1-4 / Up-Down   Weapon       Left-Right   Renderer",18,GOLD,1280,1)
 		if not (touch and touch.touch_mode):
-			label(Vector2(0,520),"D-PAD   Choose       A   Play       X   Switch in game" if using_pad else "Left / Right   Choose       Enter   Play       V   Switch in game",20,GOLD,1280,1)
+			label(Vector2(0,665),"Enter / A   Start run       V   Switch renderer in game",20,CYAN,1280,1)
+		label(Vector2(0,755),"Survive five minutes for rescue. Follow cyan arrows and collect gold XP.",19,WHITE,1280,1)
 		return
 	if state=="paused":
 		draw_rect(Rect2(0,0,1280,840),Color(.018,.025,.06,.79))
@@ -874,6 +1036,9 @@ func hud():
 		draw_rect(Rect2(39+13*i,48,11,10),(CYAN if hero.hp>30 else PINK) if i*hero.max<hero.hp*20 else Color("30364c"))
 	label(Vector2(338,37),"DASH",17,DIM)
 	bar(Vector2(338,51),clampf(1-recharge/1.6,0,1),88,CYAN)
+	label(Vector2(38,76),"%d %s"%[weapon+1,WEAPON_NAMES[weapon]],13,GOLD)
+	label(Vector2(220,76),"MAGNET +" if magnet_boost else "MAGNET",13,GOLD if magnet_boost else DIM)
+	label(Vector2(350,76),"SHIELD %.1fs"%shield_time if shield_time>0 else "SHIELD --",13,CYAN if shield_time>0 else DIM)
 	var seconds = ceili(remaining)
 	label(Vector2(0,24),"STAGE %02d    /    RESCUE IN"%(depth+1),15,GOLD,1280,1)
 	label(Vector2(0,58),"%02d:%02d"%[seconds/60,seconds%60],32,PINK if remaining<=30 else WHITE,1280,1)
@@ -922,14 +1087,12 @@ func draw_inspector():
 
 func draw_map():
 	var base = Vector2(45,796)
+	# The complete dungeon is visible; there are no hidden rooms or exits.
 	for c in dungeon.rooms:
 		var p = base+Vector2(c)*12
-		for d in dungeon.rooms[c].known:
-			draw_line(p,p+Vector2(d)*7,WHITE if dungeon.rooms[c+d].visited else GOLD,2)
+		for d in dungeon.rooms[c].exits:
+			draw_line(p,p+Vector2(d)*7,CYAN if dungeon.rooms[c+d].visited else DIM,2)
 	for c in dungeon.rooms:
-		var data = dungeon.rooms[c]
-		if not data.visited and data.seen.is_empty():
-			continue
 		var color = CYAN if c==room else WHITE
 		draw_rect(Rect2(base+Vector2(c)*12-Vector2(4,4),Vector2(8,8)),color)
 
@@ -952,15 +1115,29 @@ func draw_loot():
 	for coord in dungeon.rooms:
 		var data = dungeon.rooms[coord]
 		var middle = vault.center(dungeon.room_center(coord))
-		if data.med and sight.visible.has(vault.cell(middle)) and vault.view_rect.grow(80).has_point(middle):
+		if data.med and vault.view_rect.grow(80).has_point(middle):
 			light(middle,Color("47ffc4"),54,.48)
 			draw_circle(middle,20,Color("163440"))
 			ring(middle,20,CYAN)
 			draw_line(middle-Vector2(10,0),middle+Vector2(10,0),WHITE,6)
 			draw_line(middle-Vector2(0,10),middle+Vector2(0,10),WHITE,6)
+		var magnet_pickup = pickup_position(coord,"magnet")
+		if data.magnet and vault.view_rect.grow(80).has_point(magnet_pickup):
+			light(magnet_pickup,GOLD,42,.55)
+			draw_arc(magnet_pickup,15,PI,TAU,24,GOLD,5,true)
+			draw_line(magnet_pickup+Vector2(-15,0),magnet_pickup+Vector2(-15,13),GOLD,5,true)
+			draw_line(magnet_pickup+Vector2(15,0),magnet_pickup+Vector2(15,13),GOLD,5,true)
+			draw_circle(magnet_pickup,3,WHITE)
+		var shield_pickup = pickup_position(coord,"shield")
+		if data.shield and vault.view_rect.grow(80).has_point(shield_pickup):
+			light(shield_pickup,CYAN,42,.55)
+			var outline = [shield_pickup+Vector2(0,-18),shield_pickup+Vector2(15,-10),
+				shield_pickup+Vector2(12,8),shield_pickup+Vector2(0,18),
+				shield_pickup+Vector2(-12,8),shield_pickup+Vector2(-15,-10)]
+			draw_colored_polygon(outline,Color(CYAN,.32))
+			outline.append(outline[0])
+			draw_polyline(outline,CYAN,2,true)
 		for gem in data.drops:
-			if not sight.visible.has(vault.cell(gem.p)):
-				continue
 			show_magnet = true
 			if not vault.view_rect.grow(80).has_point(gem.p):
 				continue
