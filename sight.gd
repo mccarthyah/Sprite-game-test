@@ -1,7 +1,9 @@
 extends RefCounted
 
-const RANGE = 6
+const RANGE = 8
 const DARK = Color("080d18")
+# visible is transient line of sight. dungeon.seen is permanent exploration
+# memory and is deliberately never cleared when the player changes rooms.
 var visible = {}
 var origin = Vector2i(-1,-1)
 var revision = -1
@@ -35,42 +37,57 @@ func update(game):
 	revision = game.revision
 	origin = cell
 	visible.clear()
-	var data = game.dungeon.rooms[game.room]
-	for y in 11:
-		for x in 19:
+	for y in range(cell.y-RANGE,cell.y+RANGE+1):
+		for x in range(cell.x-RANGE,cell.x+RANGE+1):
 			var c = Vector2i(x,y)
+			if not game.dungeon.in_world(c):
+				continue
 			if (c-cell).length_squared()<=RANGE*RANGE and reaches(cell,c,game.vault.walls):
 				visible[c] = true
-				data.seen[c] = true
+				game.dungeon.seen[c] = true
+				var coord = game.dungeon.room_at(c)
+				var local = game.dungeon.local_cell(coord,c)
+				if local.x>=0 and local.x<game.dungeon.ROOM_SIZE.x and local.y>=0 and local.y<game.dungeon.ROOM_SIZE.y:
+					game.dungeon.rooms[coord].seen[local] = true
 	game.vault.lit_cells = visible
 	game.vault.queue_redraw()
-	for d in data.exits:
-		if visible.has(game.dungeon.door(d)):
-			data.known[d] = true
+	# Exits remain useful as map hints, but there is no room-transition teleport.
+	for coord in game.dungeon.rooms:
+		for d in game.dungeon.rooms[coord].exits:
+			if visible.has(game.dungeon.door_world(coord,d)):
+				game.dungeon.rooms[coord].known[d] = true
 
 func shade(game):
-	var data = game.dungeon.rooms[game.room]
-	# Cover the overhang of the 3D wall caps outside the playfield as well.
-	game.draw_rect(Rect2(0,62,1280,20),DARK)
-	game.draw_rect(Rect2(0,786,1280,9),DARK)
-	game.draw_rect(Rect2(0,82,32,704),DARK)
-	game.draw_rect(Rect2(1248,82,32,704),DARK)
-	for y in 11:
-		for x in 19:
+	if game.vault.world_size==Vector2i.ZERO:
+		return
+	var bounds = game.vault.visible_cell_range()
+	var first: Vector2i = bounds[0]
+	var last: Vector2i = bounds[1]
+	for y in range(first.y,last.y+1):
+		for x in range(first.x,last.x+1):
 			var c = Vector2i(x,y)
 			var p = game.vault.center(c)-Vector2(32,32)
 			var rect = Rect2(p,Vector2(64,64))
 			if not visible.has(c):
-				# Draw remembered terrain opaquely so moving objects can't show through.
+				# Opaque memory prevents moving objects from showing through fog.
 				game.draw_rect(rect,DARK)
-				if data.seen.has(c):
-					var wall = game.vault.walls.has(c)
-					game.draw_rect(rect.grow(-1),Color("2e364c") if wall else Color("151f30"))
+				if game.dungeon.seen.has(c):
+					var wall = game.vault.wall_cells.has(c)
+					var floor_cell = game.vault.floor_cells.has(c)
+					var memory = Color("2e364c") if wall else Color("151f30") if floor_cell else Color("0d1422")
+					game.draw_rect(rect.grow(-1),memory)
 					if wall:
 						game.draw_line(p+Vector2(3,4),p+Vector2(61,4),Color("535977"),2)
 			else:
 				var distance = Vector2(c-origin).length()/RANGE
 				game.draw_rect(rect,Color(DARK,.49*pow(distance,3)))
+
+## Keep the HUD and touch controls outside the scrolling world.
+func screen_frame(game):
+	game.draw_rect(Rect2(0,0,1280,82),DARK)
+	game.draw_rect(Rect2(0,786,1280,54),DARK)
+	game.draw_rect(Rect2(0,82,32,704),DARK)
+	game.draw_rect(Rect2(1248,82,32,704),DARK)
 
 func atlas(game):
 	game.draw_rect(Rect2(0,0,1280,840),DARK)
@@ -78,20 +95,23 @@ func atlas(game):
 	var rooms = game.dungeon.rooms
 	var bounds = Rect2i(game.room,Vector2i.ONE)
 	for c in rooms:
-		if rooms[c].visited:
+		if rooms[c].visited or not rooms[c].seen.is_empty():
 			bounds = bounds.merge(Rect2i(c,Vector2i.ONE))
 	var tile = minf(19,minf(1140.0/(bounds.size.x*21),600.0/(bounds.size.y*13)))
 	var spacing = Vector2(21,13)*tile
 	var base = Vector2(640,411)-Vector2(bounds.size-Vector2i.ONE)*spacing*.5
 	for c in rooms:
 		var data = rooms[c]
-		if not data.visited:
+		if not data.visited and data.seen.is_empty():
 			continue
 		var middle = base+Vector2(c-bounds.position)*spacing
 		for cell in data.seen:
+			var global = game.dungeon.global_cell(c,cell)
+			if not game.dungeon.seen.has(global):
+				continue
 			var p = middle+Vector2(cell-game.Dungeon.MID)*tile
-			var color = Color("5d6981") if data.rows[cell.y][cell.x]=="#" else Color("293751")
-			if c==game.room and visible.has(cell):
+			var color = Color("5d6981") if game.vault.wall_cells.has(global) else Color("293751")
+			if c==game.dungeon.room_at(origin) and visible.has(global):
 				color = color.lightened(.18)
 			game.draw_rect(Rect2(p-Vector2.ONE*tile*.5,Vector2.ONE*tile),color)
 		for d in data.known:
@@ -101,15 +121,14 @@ func atlas(game):
 			game.draw_line(p,p+v*tile*2.5,game.CYAN if linked else game.GOLD,tile*.7)
 			if not linked:
 				game.draw_circle(p+v*tile*2.5,tile*.68,game.GOLD)
-		if data.med and data.seen.has(game.Dungeon.MID):
+		if data.med and game.dungeon.seen.has(game.dungeon.room_center(c)):
 			for v in [Vector2.RIGHT,Vector2.DOWN]:
 				game.draw_line(middle-v*tile,middle+v*tile,Color("56ffac"),tile*.55)
-		if c==game.room:
-			var pos = middle+Vector2(origin-game.Dungeon.MID)*tile
+		if c==game.dungeon.room_at(origin):
+			var local = game.dungeon.local_cell(c,origin)
+			var pos = middle+Vector2(local-game.Dungeon.MID)*tile
 			game.draw_circle(pos,tile*.84,game.CYAN)
 			game.ring(pos,tile*1.32,game.WHITE)
 	game.label(Vector2(0,752),"Cyan ring   You          Gold   Unexplored exit          Green   Health",18,game.DIM,1280,1)
 	if not (game.touch and game.touch.touch_mode):
 		game.label(Vector2(0,799),"LB   Return to play" if game.using_pad else "M   Return to play",19,game.CYAN,1280,1)
-
-

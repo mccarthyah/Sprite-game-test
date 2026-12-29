@@ -16,6 +16,8 @@ var walls = Node3D.new()
 var sections = {}
 var last_origin = Vector2i(-1,-1)
 var level = -1
+var focus = Vector2(640,420)
+var zoom = 1.0
 
 func _ready():
 	size = Vector2i(1280,840)
@@ -67,7 +69,9 @@ func tilt(step):
 	walls.scale.z = sin(deg_to_rad(49.0))/sin(pitch)
 
 func ground(p):
-	return Vector3((p.x-640)/UNIT,0,(p.y-420)/(UNIT*sin(pitch)))
+	# The camera looks at the current world focus. Keeping the focus in world
+	# coordinates lets both renderers share the same scrolling/zoom transform.
+	return Vector3((p.x-focus.x)/UNIT,0,(p.y-focus.y)/(UNIT*sin(pitch)))
 
 func build_walls(game):
 	for child in walls.get_children():
@@ -77,7 +81,7 @@ func build_walls(game):
 	last_origin = Vector2i(-1,-1)
 	var w = 64/UNIT
 	var d = w/sin(deg_to_rad(49.0))
-	for c in game.vault.walls:
+	for c in game.vault.wall_cells:
 		var section = Node3D.new()
 		walls.add_child(section)
 		sections[c] = section
@@ -122,7 +126,7 @@ func place(game,counts,k,p,face,action,t,mult):
 	var projected = camera.unproject_position(socket)
 	if k==0:
 		rifle.position = socket
-		var aim = projected.direction_to(game.mouse)
+		var aim = projected.direction_to(game.world_to_screen(game.mouse))
 		rifle.rotation.y = atan2(aim.x*sin(pitch),aim.y)
 		hand = projected
 	sockets.append(projected)
@@ -130,6 +134,14 @@ func place(game,counts,k,p,face,action,t,mult):
 func sync(game):
 	var counts = [0,0,0,0]
 	sockets.clear()
+	if game.inspecting:
+		# The inspector uses fixed screen-space preview positions.
+		focus = Vector2(640,420)
+		zoom = 1.0
+	else:
+		focus = game.camera_focus
+		zoom = game.CAMERA_ZOOM
+	camera.size = size.y/UNIT/zoom
 	if level!=game.revision:
 		build_walls(game)
 	if last_origin!=game.sight.origin:

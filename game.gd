@@ -11,6 +11,9 @@ const Dungeon = preload("dungeon.gd")
 const Career = preload("career.gd")
 const TouchControls = preload("touch_controls.gd")
 const DURATION = 300.0
+const CAMERA_ZOOM = 1.25
+const CAMERA_CENTER = Vector2(640,420)
+const PLAYFIELD_RECT = Rect2(32,82,1216,704)
 var profile = "user://career.cfg"
 var career
 var dungeon
@@ -32,11 +35,14 @@ var use_models = false
 var stage
 var pad = -1
 var axes = {}
+# pointer is a screen-space input position; mouse is a world-space aim point.
 var pointer = Vector2(830,415)
 var pointer_time = 0.0
+var camera_focus = Vector2(640,420)
+var camera_offset = Vector2.ZERO
 var pad_fire = false
+# Auto-fire is enabled for deliberate right-stick aiming, never while idle.
 var auto_fire = true
-var locked = false
 var using_pad = false
 var inspecting = false
 var pose = 0
@@ -146,50 +152,70 @@ func start(level):
 	wave = 0
 	dash = 0
 	recharge = 0
-	hero = unit(0,vault.center(Dungeon.MID))
+	revision += 1
+	dungeon = Dungeon.new(randi())
+	vault.build_world(dungeon,depth)
+	enemies.clear()
+	hero = unit(0,vault.center(dungeon.room_center(Dungeon.START)))
 	hero.max = 100+20*career.ranks[0]
 	hero.hp = hero.max
-	dungeon = Dungeon.new(randi())
 	enter(Dungeon.START,Vector2i.ZERO)
 	state = "ready" if selecting else "play"
+	update_camera()
 
+## Explicit entry is used by tests and stage setup. Normal play calls
+## transition() instead, which only changes the current room label and never
+## moves the hero or rebuilds the world.
 func enter(coord,travel):
-	locked = false
 	room = coord
 	revision += 1
-	var data = dungeon.rooms[room]
-	vault.build(data.rows,data.seed)
 	flow.clear()
 	for group in [orbs,sparks,beams]:
 		group.clear()
-	hero.p = vault.center(Dungeon.MID if travel==Vector2i.ZERO else dungeon.door(-travel)+travel)
+	var local = Dungeon.MID if travel==Vector2i.ZERO else dungeon.door(-travel)+travel
+	hero.p = vault.center(dungeon.global_cell(coord,local))
 	hero.moving = false
 	immunity = .8 if travel==Vector2i.ZERO else maxf(immunity,.12)
 	dash = 0
-	sight.update(self)
-	enemies = data.guards
-	if not data.visited:
-		data.visited = true
-		reinforce(4+mini(6,depth+int(pressure()*4)))
+	activate_room(coord)
 	for e in enemies:
-		if e.p.distance_to(hero.p)<110:
-			e.p = vault.center(Dungeon.MID)
 		e.face = e.p.direction_to(hero.p)
+	sight.revision = -1
+	sight.update(self)
+	update_camera()
+
+func activate_room(coord):
+	var data = dungeon.rooms[coord]
+	data.visited = true
+	if data.activated:
+		return
+	data.activated = true
+	reinforce(4+mini(6,depth+int(pressure()*4)))
 
 func pressure():
 	return 1.0-remaining/DURATION
 
-func reinforce(count):
+func room_spawn_points(coord):
 	var points = []
+	var o = dungeon.origin(coord)
 	for y in [1,9]:
 		for x in [1,4,7,11,14,17]:
-			points.append(vault.center(Vector2i(x,y)))
+			points.append(vault.center(o+Vector2i(x,y)))
 	for x in [1,17]:
 		for y in [3,5,7]:
-			points.append(vault.center(Vector2i(x,y)))
+			points.append(vault.center(o+Vector2i(x,y)))
+	return points
+
+func reinforce(count):
+	var points = room_spawn_points(room)
 	points.shuffle()
+	var room_count = 0
+	for e in enemies:
+		if dungeon.room_at(vault.cell(e.p))==room:
+			room_count += 1
+	var cap = mini(32,16+int(pressure()*14)+depth*2)
 	for p in points:
-		if count<=0 or enemies.size()>=mini(32,16+int(pressure()*14)+depth*2):
+		if count<=0 or room_count>=cap:
 			break
 		if p.distance_to(hero.p)<325 or enemies.any(func(e): return e.p.distance_to(p)<35):
 			continue
@@ -199,6 +225,8 @@ func reinforce(count):
 		alien.hp += floori(depth/3.0)
 		alien.max = alien.hp
 		enemies.append(alien)
+		dungeon.rooms[room].guards.append(alien)
+		room_count += 1
 		burst(p,VIOLET,8)
 		count -= 1
 
@@ -224,33 +252,38 @@ func magnet():
 	return 135+48*career.ranks[4]
 
 func loot(dt):
-	var data = dungeon.rooms[room]
-	if data.med and hero.hp<hero.max and hero.p.distance_to(vault.center(Dungeon.MID))<40:
-		data.med = false
-		hero.hp = mini(hero.max,hero.hp+30)
-		burst(hero.p,CYAN,14)
-		sound(640)
 	var gained = 0
-	for gem in data.drops.duplicate():
-		if gem.p.distance_to(hero.p)<=magnet():
-			gem.pull = true
-		if gem.pull:
-			gem.p = gem.p.move_toward(hero.p,660*dt)
-			if gem.p.distance_to(hero.p)<20:
-				gained += gem.value
-				data.drops.erase(gem)
+	for coord in dungeon.rooms:
+		var data = dungeon.rooms[coord]
+		var middle = vault.center(dungeon.room_center(coord))
+		if data.med and hero.hp<hero.max and hero.p.distance_to(middle)<40:
+			data.med = false
+			hero.hp = mini(hero.max,hero.hp+30)
+			burst(hero.p,CYAN,14)
+			sound(640)
+		for gem in data.drops.duplicate():
+			if gem.p.distance_to(hero.p)<=magnet():
+				gem.pull = true
+			if gem.pull:
+				gem.p = gem.p.move_toward(hero.p,660*dt)
+				if gem.p.distance_to(hero.p)<20:
+					gained += gem.value
+					data.drops.erase(gem)
 	if gained:
 		earned += gained
 		career.xp += gained
 		career.save()
 		burst(hero.p,GOLD,5)
 
-func transition(motion):
-	for d in dungeon.rooms[room].exits:
-		var delta_pos = hero.p-vault.center(dungeon.door(d))
-		if motion.dot(Vector2(d))>.12 and delta_pos.length()<42 and delta_pos.dot(Vector2(d))>5:
-			enter(room+d,d)
-			return
+func transition(_motion):
+	# Walking through a carved doorway simply changes which room's guards and
+	# map label are current. There is no enter()/teleport/rebuild here.
+	var next_room = dungeon.room_at(vault.cell(hero.p))
+	if next_room!=room:
+		room = next_room
+		activate_room(room)
+		sight.revision = -1
+		sight.update(self)
 
 func workshop(result):
 	state = result
@@ -281,6 +314,43 @@ func stick(x,y):
 	var raw = Vector2(axes.get(x,0.0),axes.get(y,0.0))
 	return raw.normalized()*clampf((raw.length()-.21)/.79,0,1)
 
+func world_to_screen(p: Vector2) -> Vector2:
+	return camera_offset+p*CAMERA_ZOOM
+
+func screen_to_world(p: Vector2) -> Vector2:
+	return (p-camera_offset)/CAMERA_ZOOM
+
+func set_pointer_screen(p: Vector2):
+	pointer = p
+	pointer_time = .32
+	mouse = screen_to_world(p)
+
+func set_pointer_world(p: Vector2):
+	mouse = p
+	pointer = world_to_screen(p)
+	pointer_time = .32
+
+func update_camera():
+	if hero.is_empty() or dungeon==null or vault.world_size==Vector2i.ZERO:
+		return
+	var world_min = vault.BASE
+	var world_max = vault.BASE+Vector2(vault.world_size)*vault.TILE
+	var desired = CAMERA_CENTER-hero.p*CAMERA_ZOOM
+	var minimum = PLAYFIELD_RECT.end-world_max*CAMERA_ZOOM
+	var maximum = PLAYFIELD_RECT.position-world_min*CAMERA_ZOOM
+	camera_offset = Vector2(clampf(desired.x,minimum.x,maximum.x),clampf(desired.y,minimum.y,maximum.y))
+	camera_focus = screen_to_world(CAMERA_CENTER)
+	vault.position = camera_offset
+	vault.scale = Vector2.ONE*CAMERA_ZOOM
+	var top_left = screen_to_world(PLAYFIELD_RECT.position)
+	var bottom_right = screen_to_world(PLAYFIELD_RECT.end)
+	vault.view_rect = Rect2(top_left,bottom_right-top_left)
+	vault.queue_redraw()
+	if stage and not inspecting:
+		stage.focus = camera_focus
+		stage.zoom = CAMERA_ZOOM
+		stage.camera.size = stage.size.y/stage.UNIT/CAMERA_ZOOM
+
 func change_mode(enabled):
 	use_models = enabled
 	vault.show_masonry = not enabled
@@ -294,6 +364,7 @@ func change_mode(enabled):
 			stage.sync(self)
 
 func _process(_dt):
+	update_camera()
 	if use_models:
 		stage.sync(self)
 
@@ -327,8 +398,7 @@ func _input(event):
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
 		if event is InputEventMouseButton or not using_pad or event.relative.length()>1:
 			using_pad = false
-			pointer = event.position
-			pointer_time = .32
+			set_pointer_screen(event.position)
 	if event is InputEventKey and event.pressed:
 		using_pad = false
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -360,7 +430,6 @@ func press(key):
 		return
 	if key==KEY_F and not inspecting:
 		auto_fire = not auto_fire
-		locked = false
 		return
 	if key==KEY_V:
 		change_mode(not use_models)
@@ -476,43 +545,23 @@ func frame(actor):
 		t = .48-actor.attack
 	return sets[actor.kind].sample(action,actor.face,t)
 
-func acquire():
-	var nearest = INF
-	var best = null
-	for e in enemies:
-		var distance = hero.p.distance_squared_to(e.p)
-		if distance>=nearest or not sight.visible.has(vault.cell(e.p)):
-			continue
-		var point = e.p-Vector2(0,15)
-		if not clear_path(hero.p,e.p) or not clear_path(hero.p-Vector2(0,20),point):
-			continue
-		best = point
-		nearest = distance
-	if best==null:
-		return false
-	mouse = best
-	var direction_to_target = (hero.p-Vector2(0,20)).direction_to(mouse)
-	if direction_to_target!=Vector2.ZERO:
-		hero.face = direction_to_target
-	return true
-
 func shoot():
 	hero.cool = .105/(1+.15*career.ranks[2])
 	sound(1300)
+	var start_pos = hero.p+frame(hero).socket*SOLDIER_SCALE
 	if use_models:
 		stage.sync(self)
-	var start_pos = stage.hand if use_models else hero.p+frame(hero).socket*SOLDIER_SCALE
-	if locked and (vault.walls.has(vault.cell(start_pos)) or not clear_path(start_pos,mouse)):
-		start_pos = hero.p-Vector2(0,20)
+		start_pos = screen_to_world(stage.hand)
 	var dir = start_pos.direction_to(mouse)
 	if dir==Vector2.ZERO:
 		dir = hero.face
 	var end = start_pos
 	var target = null
-	var targets = enemies.filter(func(e): return sight.visible.has(vault.cell(e.p))) if locked else enemies
+	var targets = enemies.filter(func(e): return sight.visible.has(vault.cell(e.p)))
+	var world_bounds = Rect2(vault.BASE,Vector2(vault.world_size)*vault.TILE)
 	for i in 250:
 		end += dir*6
-		if not Rect2(32,82,1216,704).has_point(end) or vault.walls.has(vault.cell(end)):
+		if not world_bounds.has_point(end) or vault.walls.has(vault.cell(end)):
 			break
 		for e in targets:
 			if end.distance_to(e.p-Vector2(0,15))<[0,23,23,31,34][e.kind]:
@@ -528,7 +577,8 @@ func shoot():
 		if target.hp<.0001:
 			burst(target.p,VIOLET,26)
 			sound(240)
-			dungeon.rooms[room].drops.append({"p":target.p,"value":[0,2,3,5][target.kind],"pull":false})
+			var target_room = dungeon.room_at(vault.cell(target.p))
+			dungeon.rooms[target_room].drops.append({"p":target.p,"value":[0,2,3,5][target.kind],"pull":false})
 			enemies.erase(target)
 			kills += 1
 
@@ -553,8 +603,14 @@ func swarm(dt):
 		for other in enemies:
 			if other!=e and other.p.distance_to(e.p)<42:
 				v += other.p.direction_to(e.p)*49
+		var previous_enemy_p = e.p
 		slide(e,v*dt)
-		if e.cool<=0 and (ranged or dist<43):
+		var traveled = e.p.distance_to(previous_enemy_p)
+		if e.moving and traveled>.001:
+			# Distance-driven leg motion remains visible even at low frame rates.
+			e.anim += traveled/75.0
+		e.moving = e.moving and traveled>.001
+		if e.cool<=0 and (ranged or (dist<43 and visible)):
 			e.attack = .48
 			e.cool = 1.9 if ranged else .8
 			if ranged:
@@ -576,22 +632,22 @@ func update_facing(motion: Vector2,fire: bool,dt: float):
 		hero.face = touch.aim_vector.normalized()
 		mouse = origin+hero.face*235
 		return
-	if touch and touch.fire_held and touch.pointer_finger<0 and touch.aim_vector.length()<=.06:
-		pointer = origin+hero.face*235
 	if using_pad:
 		var aim = stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
 		if aim.length()>.06:
 			hero.face = aim.normalized()
 		elif motion!=Vector2.ZERO:
 			hero.face = motion.normalized()
-	elif fire or pointer_time>0:
-		mouse = pointer
+		# Retain the last heading when both sticks return to center.
+		mouse = origin+hero.face*235
+		return
+	if fire or pointer_time>0:
+		mouse = screen_to_world(pointer)
 		if mouse!=origin:
 			hero.face = origin.direction_to(mouse)
 		return
-	elif motion!=Vector2.ZERO:
+	if motion!=Vector2.ZERO:
 		hero.face = motion.normalized()
-	# Retain the last heading when both sticks return to center.
 	mouse = origin+hero.face*235
 
 func _physics_process(dt):
@@ -638,10 +694,10 @@ func _physics_process(dt):
 	var stick_aim = using_pad and stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y).length()>.06
 	if touch and touch.aim_vector.length()>.06:
 		stick_aim = true
-	locked = auto_fire and not fire and not stick_aim and acquire()
-	if not locked:
-		update_facing(dash_dir if dash>0 else motion,fire,dt)
-	fire = fire or locked or (auto_fire and stick_aim)
+	# There is no idle auto-target shot. Auto-fire is a right-stick action;
+	# the dedicated fire button, mouse button and trigger remain explicit fire.
+	update_facing(dash_dir if dash>0 else motion,fire,dt)
+	fire = fire or (auto_fire and stick_aim)
 	update_stride(hero.p-previous)
 	if fire and hero.cool<=0:
 		shoot()
@@ -649,6 +705,7 @@ func _physics_process(dt):
 	swarm(dt)
 	if state=="play":
 		transition(motion)
+	update_camera()
 
 func light(p,color,r,alpha):
 	draw_texture_rect(glow,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(color,alpha))
@@ -673,13 +730,17 @@ func draw_actor(a):
 		ring(p,29,CYAN)
 		var v = a.face
 		draw_colored_polygon([p+v*39,p+v*29+v.orthogonal()*6,p+v*29-v.orthogonal()*6],CYAN)
+	else:
+		# A restrained violet ground glow keeps monsters readable against floors.
+		light(p,PINK if a.kind==3 else VIOLET,34,.14)
+		ring(p,23 if a.kind==3 else 19,Color(PINK if a.kind==3 else VIOLET,.34))
 	if use_models:
 		if not player and a.hp<a.max:
 			bar(p-Vector2(19,56),float(a.hp)/a.max,38,PINK)
 		if a.flash>0 or (player and immunity>0):
 			light(p,PINK,40,.55)
 		return
-	var tint = Color.WHITE if player else Color(1.18,1.14,1.18)
+	var tint = Color.WHITE if player else Color(1.35,1.25,1.3)
 	if a.flash>0 or (player and immunity>0 and sin(elapsed*42)>0):
 		tint = Color(2.7,2.5,2.5)
 	if sample.has("lower"):
@@ -699,24 +760,31 @@ func draw_actor(a):
 		bar(p-Vector2(19,56),float(a.hp)/a.max,38,PINK)
 
 func _draw():
+	draw_set_transform(Vector2.ZERO)
 	if mapping:
 		sight.atlas(self)
 		return
 	if inspecting:
 		draw_inspector()
 		return
+	update_camera()
+	var world_scale = Vector2.ONE*CAMERA_ZOOM
+	draw_set_transform(camera_offset,0,world_scale)
 	draw_loot()
 	var actors = enemies.filter(func(e): return sight.visible.has(vault.cell(e.p)))+[hero]
 	actors.sort_custom(func(a,b):return a.p.y<b.p.y)
 	for a in actors:
-		draw_set_transform(a.p,0,Vector2(1,.48))
+		draw_set_transform(camera_offset+a.p*CAMERA_ZOOM,0,Vector2(CAMERA_ZOOM,CAMERA_ZOOM*.48))
 		draw_circle(Vector2.ZERO,25 if a.kind==3 else 19,Color(0,0,0,.47))
-		draw_set_transform(Vector2.ZERO)
+		draw_set_transform(camera_offset,0,world_scale)
 		draw_actor(a)
 	if use_models:
+		# The SubViewport already renders in screen space.
+		draw_set_transform(Vector2.ZERO)
 		draw_texture(stage.get_texture(),Vector2.ZERO)
+		draw_set_transform(camera_offset,0,world_scale)
 	for p in vault.lamps:
-		if not sight.visible.has(vault.cell(p)):
+		if not sight.visible.has(vault.cell(p)) or not vault.view_rect.grow(160).has_point(p):
 			continue
 		var flicker = sin(elapsed*9+p.x+p.y)
 		light(p,Color("ff832d"),122+9*flicker,.45)
@@ -740,6 +808,8 @@ func _draw():
 		draw_line(s[0],s[0]+s[1]*.035,Color(s[2],minf(1,s[3]*7)),3,true)
 	sight.shade(self)
 	draw_exits()
+	draw_set_transform(Vector2.ZERO)
+	sight.screen_frame(self)
 	hud()
 	if state in ["rescued","dead","retired"]:
 		draw_workshop()
@@ -765,10 +835,8 @@ func _draw():
 		label(Vector2(0,405),"PAUSED",52,WHITE,1280,1)
 		if not (touch and touch.touch_mode):
 			label(Vector2(0,451),"Start   Resume      Back   End run" if using_pad else "Esc   Resume      R   End run",20,CYAN,1280,1)
-	if locked:
-		ring(mouse,18,GOLD)
 	if not (touch and touch.touch_mode):
-		var cursor = mouse if using_pad else pointer
+		var cursor = world_to_screen(mouse) if using_pad else pointer
 		for i in 4:
 			var v = Vector2.RIGHT.rotated(i*PI/2)
 			draw_line(cursor+v*6,cursor+v*15,Color("0a1926"),5)
@@ -803,10 +871,10 @@ func hud():
 		label(Vector2(x,29),["XP","SWARM","KILLS"][i],15,[GOLD,PINK,DIM][i])
 		label(Vector2(x,56),str([career.xp,wave+1,kills][i]),23,WHITE)
 	draw_map()
-	label(Vector2(119,819),"Room %s%d"%[char(65+room.x),room.y+1],17,CYAN)
-	var mode = "AUTO" if auto_fire else "MANUAL"
-	label(Vector2(230,819),("TOUCH  " if touch and touch.touch_mode else ("R3  " if using_pad else "F  "))+mode,17,GOLD if auto_fire else DIM)
-	var help = "Left stick Move   Right stick Aim/fire   FIRE   DASH   MAP   II Pause" if touch and touch.touch_mode else ("LS  Move   RS  Aim   RT  Fire   A  Dash   X  2D/3D   Y  Inspect   LB  Map   Start  Pause   Back  End run" if using_pad else "WASD  Move   LMB  Fire   Space  Dash   V  2D/3D   Tab  Inspect   M  Map   Esc  Pause   R  End run")
+	label(Vector2(119,819),"Sector %s%d"%[char(65+room.x),room.y+1],17,CYAN)
+	var mode = "R3 AUTO" if auto_fire else "MANUAL"
+	label(Vector2(230,819),mode,17,GOLD if auto_fire else DIM)
+	var help = "Left stick Move   Right stick Aim/auto-fire   FIRE   DASH   MAP   II Pause" if touch and touch.touch_mode and auto_fire else "Left stick Move   Right stick Aim   FIRE   DASH   MAP   II Pause" if touch and touch.touch_mode else ("LS  Move   RS  Aim/auto-fire   RT  Fire   A  Dash   X  2D/3D   Y  Inspect   LB  Map   Start  Pause   Back  End run" if using_pad and auto_fire else "LS  Move   RS  Aim   RT  Fire   A  Dash   X  2D/3D   Y  Inspect   LB  Map   Start  Pause   Back  End run" if using_pad else "WASD  Move   LMB  Fire   F  Right-stick auto   Space  Dash   V  2D/3D   Tab  Inspect   M  Map   Esc  Pause")
 	label(Vector2(0,819),help,16,DIM,1240,2)
 	if career.failed:
 		label(Vector2(0,118),"Unable to save XP",20,PINK,1280,1)
@@ -849,7 +917,7 @@ func draw_map():
 			draw_line(p,p+Vector2(d)*7,WHITE if dungeon.rooms[c+d].visited else GOLD,2)
 	for c in dungeon.rooms:
 		var data = dungeon.rooms[c]
-		if not data.visited:
+		if not data.visited and data.seen.is_empty():
 			continue
 		var color = CYAN if c==room else WHITE
 		draw_rect(Rect2(base+Vector2(c)*12-Vector2(4,4),Vector2(8,8)),color)
@@ -857,7 +925,9 @@ func draw_map():
 func draw_exits():
 	for d in dungeon.rooms[room].known:
 		var v = Vector2(d)
-		var p = vault.center(dungeon.door(d))+v*38
+		var p = vault.center(dungeon.door_world(room,d))+v*38
+		if not vault.view_rect.grow(100).has_point(p):
+			continue
 		var side = v.orthogonal()
 		draw_line(p-side*38,p+side*38,Color("07121e"),21)
 		draw_line(p-side*37,p+side*37,CYAN,4)
@@ -867,26 +937,31 @@ func draw_exits():
 			draw_polyline([tip-v*10+side*12,tip,tip-v*10-side*12],CYAN,4,true)
 
 func draw_loot():
-	var data = dungeon.rooms[room]
-	if data.med and sight.visible.has(Dungeon.MID):
-		var p = vault.center(Dungeon.MID)
-		light(p,Color("47ffc4"),54,.48)
-		draw_circle(p,20,Color("163440"))
-		ring(p,20,CYAN)
-		draw_line(p-Vector2(10,0),p+Vector2(10,0),WHITE,6)
-		draw_line(p-Vector2(0,10),p+Vector2(0,10),WHITE,6)
-	if data.drops.any(func(g): return sight.visible.has(vault.cell(g.p))):
+	var show_magnet = false
+	for coord in dungeon.rooms:
+		var data = dungeon.rooms[coord]
+		var middle = vault.center(dungeon.room_center(coord))
+		if data.med and sight.visible.has(vault.cell(middle)) and vault.view_rect.grow(80).has_point(middle):
+			light(middle,Color("47ffc4"),54,.48)
+			draw_circle(middle,20,Color("163440"))
+			ring(middle,20,CYAN)
+			draw_line(middle-Vector2(10,0),middle+Vector2(10,0),WHITE,6)
+			draw_line(middle-Vector2(0,10),middle+Vector2(0,10),WHITE,6)
+		for gem in data.drops:
+			if not sight.visible.has(vault.cell(gem.p)):
+				continue
+			show_magnet = true
+			if not vault.view_rect.grow(80).has_point(gem.p):
+				continue
+			var p = gem.p+Vector2(0,sin(elapsed*5+gem.p.x)*3)
+			light(p,GOLD,29,.48)
+			draw_colored_polygon([p+Vector2(0,-10),p+Vector2(7,0),p+Vector2(0,10),p-Vector2(7,0)],GOLD)
+			draw_circle(p,3,WHITE)
+	if show_magnet:
 		draw_arc(hero.p,magnet(),0,TAU,96,Color(GOLD,.16),1.5,true)
-	for gem in data.drops:
-		if not sight.visible.has(vault.cell(gem.p)):
-			continue
-		var p = gem.p+Vector2(0,sin(elapsed*5+gem.p.x)*3)
-		light(p,GOLD,29,.48)
-		draw_colored_polygon([p+Vector2(0,-10),p+Vector2(7,0),p+Vector2(0,10),p-Vector2(7,0)],GOLD)
-		draw_circle(p,3,WHITE)
 
 func draw_rescue():
-	var p = hero.p
+	var p = world_to_screen(hero.p)
 	draw_rect(Rect2(0,0,1280,840),Color(.01,.04,.09,.55))
 	light(p,CYAN,230,.85)
 	for i in 5:

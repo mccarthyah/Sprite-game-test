@@ -36,10 +36,12 @@ func run():
 		assert(stage.ANGLES[stage.angle_index]==angle)
 		await process_frame
 		await process_frame
+		stage.sync(game)
 		for p in [game.hero.p,Vector2(180,200),Vector2(1100,635)]:
-			assert(stage.camera.unproject_position(stage.ground(p)).distance_to(p)<.1)
+			var projected = stage.camera.unproject_position(stage.ground(p))
+			assert(projected.distance_to(game.world_to_screen(p))<1.0)
 		var tip = stage.camera.unproject_position(stage.rifle.to_global(Vector3(0,0,.6)))
-		assert(stage.hand.direction_to(tip).dot(stage.hand.direction_to(game.mouse))>.999)
+		assert(stage.hand.direction_to(tip).dot(stage.hand.direction_to(game.world_to_screen(game.mouse)))>.999)
 		if DisplayServer.get_name()!="headless":
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png("res://previewAngle%d.png"%angle)
@@ -98,15 +100,18 @@ func run():
 		var pending = [game.room]
 		while pending.size():
 			var coord = pending.pop_back()
-			game.enter(coord,Vector2i.ZERO)
-			game.routes()
-			assert(game.flow.size()+game.vault.walls.size()==209)
 			for d in game.dungeon.rooms[coord].exits:
 				assert(-d in game.dungeon.rooms[coord+d].exits)
+				assert(game.dungeon.floors.has(game.dungeon.door_world(coord,d)))
+				assert(game.clear_path(game.vault.center(game.dungeon.room_center(coord)),game.vault.center(game.dungeon.door_world(coord,d)),15))
 				if coord+d not in seen:
 					seen.append(coord+d)
 					pending.append(coord+d)
 		assert(seen.size()==16)
+		# The global flood fill must reach every floor, including every corridor.
+		game.routes()
+		assert(game.flow.size()==game.dungeon.floors.size())
+		assert(game.vault.walls.size()+game.dungeon.floors.size()==game.dungeon.WORLD_SIZE.x*game.dungeon.WORLD_SIZE.y)
 	game.start(0)
 	var initial = game.room
 	var a = Vector2i.ZERO
@@ -115,19 +120,26 @@ func run():
 	assert(not game.sight.reaches(a,Vector2i(2,0),wall))
 	wall[Vector2i.DOWN] = true
 	assert(not game.sight.reaches(a,Vector2i.ONE,wall))
-	var memory = game.dungeon.rooms[initial].seen
-	assert(memory.has(game.Dungeon.MID) and not memory.has(Vector2i(1,1)))
-	for coord in game.dungeon.rooms:
-		if coord!=initial:
-			assert(game.dungeon.rooms[coord].seen.is_empty())
+	var memory = game.dungeon.seen
+	assert(memory.has(game.vault.cell(game.hero.p)))
 	var first_view = memory.duplicate()
+	var remembered_cell = first_view.keys()[0]
 	var d = game.dungeon.rooms[initial].exits[0]
-	game.hero.p = game.vault.center(game.dungeon.door(d))+Vector2(d)*12
+	game.hero.p = game.vault.center(game.dungeon.door_world(initial,d))+Vector2(d)*12
+	game.sight.revision = -1
 	game.sight.update(game)
 	assert(game.dungeon.rooms[initial].known.has(d))
+	var before_transition = game.hero.p
 	game.transition(Vector2(d))
-	assert(game.room==initial+d)
-	assert(game.dungeon.rooms[game.room].known.has(-d))
+	assert(game.hero.p==before_transition)
+	var destination = initial+d
+	game.hero.p = game.vault.center(game.dungeon.door_world(destination,-d))
+	before_transition = game.hero.p
+	game.transition(Vector2(d))
+	assert(game.room==destination and game.hero.p==before_transition)
+	assert(game.dungeon.rooms[destination].known.has(-d))
+	assert(game.dungeon.seen.has_all(first_view.keys()))
+	assert(game.dungeon.seen.has(remembered_cell))
 	button(game,JOY_BUTTON_LEFT_SHOULDER)
 	var paused_time = game.remaining
 	game._physics_process(.2)
@@ -141,15 +153,19 @@ func run():
 	assert(not game.mapping)
 	game.connection(0,false)
 	game.state = "play"
-	game.hero.p = game.vault.center(game.dungeon.door(-d))-Vector2(d)*12
+	game.hero.p = game.vault.center(game.dungeon.door_world(initial,d))
+	before_transition = game.hero.p
 	game.transition(Vector2(-d))
-	assert(game.room==initial)
-	assert(memory.has_all(first_view.keys()))
-	print("Sight, blocked corners, room memory and map pause verified")
-	game.hero.p = game.vault.center(game.Dungeon.MID)
+	assert(game.room==initial and game.hero.p==before_transition)
+	assert(game.dungeon.seen.has_all(first_view.keys()))
+	print("Continuous corridors, persistent reveal memory and map pause verified")
+	game.hero.p = game.vault.center(game.dungeon.room_center(game.room))
 	var foe = game.unit(1,game.hero.p+Vector2(120,0))
 	game.enemies.clear()
 	game.enemies.append(foe)
+	game.sight.revision = -1
+	game.sight.update(game)
+	game.sight.visible[game.vault.cell(foe.p)] = true
 	game.mouse = foe.p-Vector2(0,15)
 	game.hero.face = Vector2.RIGHT
 	for i in 3:
@@ -193,7 +209,7 @@ func run():
 	button(game,JOY_BUTTON_DPAD_UP)
 	button(game,JOY_BUTTON_A)
 	assert(game.depth==1 and game.hero.hp==120 and game.remaining==300 and game.wave_delay()<delay)
-	print("128 connected rooms, rescue, XP, upgrade save and harder stage verified")
+	print("16 connected sectors, rescue, XP, upgrade save and harder stage verified")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.profile))
 	for player in game.audio_players:
 		player.stop()
@@ -255,7 +271,7 @@ func check_facing(game):
 	game.pointer_time = 0
 	game.update_facing(Vector2.DOWN,false,.016)
 	assert(game.hero.face==Vector2.DOWN)
-	game.pointer = game.hero.p-Vector2(250,20)
+	game.set_pointer_world(game.hero.p-Vector2(250,20))
 	game.update_facing(Vector2.DOWN,true,.016)
 	assert(game.hero.face==Vector2.LEFT)
 	print("Eight-way facing and aim override verified")
@@ -266,36 +282,49 @@ func check_auto(game):
 	for live in [false,true]:
 		game.change_mode(live)
 		game.start(0)
+		game.auto_fire = true
 		var p = game.hero.p
 		var far = game.unit(1,p+Vector2(125,0))
 		var near = game.unit(1,p+Vector2(-86,0))
 		game.enemies.clear()
 		game.enemies.append_array([far,near])
-		game._physics_process(.016)
-		assert(game.locked and near.hp==2 and far.hp==3 and game.hero.face.x<-.95)
-		game.enemies.erase(near)
+		game.axes.clear()
+		game.pad_fire = false
 		game.hero.cool = 0
 		game._physics_process(.016)
-		assert(far.hp==2 and game.hero.face.x>.95)
-		game.vault.walls[game.Dungeon.MID+Vector2i.RIGHT] = true
-		assert(not game.acquire())
-		game.vault.walls.erase(game.Dungeon.MID+Vector2i.RIGHT)
-		game.sight.visible.erase(game.vault.cell(far.p))
-		game.hero.cool = 0
-		game._physics_process(.016)
-		assert(not game.locked and game.hero.cool<=0)
-		game.sight.visible[game.vault.cell(far.p)] = true
+		# Idle enemies must not cause an automatic shot.
+		assert(near.hp==3 and far.hp==3 and game.hero.cool<=0)
+		# Deliberate right-stick aim is the automatic-fire trigger.
 		axis(game,JOY_AXIS_RIGHT_Y,-1)
+		game.hero.cool = 0
+		game.beams.clear()
 		game._physics_process(.016)
-		assert(not game.locked and game.hero.face.y<-.9 and game.hero.cool>0)
+		assert(game.hero.face.y<-.9 and game.hero.cool>0 and game.beams.size()==1)
+		# The trigger remains an explicit fire control with the stick centered.
+		axis(game,JOY_AXIS_RIGHT_Y,0)
+		axis(game,JOY_AXIS_TRIGGER_RIGHT,.8)
+		game.hero.cool = 0
+		game.beams.clear()
+		game._physics_process(.016)
+		assert(game.hero.cool>0 and game.beams.size()==1)
+		# Disabling AUTO disables right-stick fire, not the explicit trigger.
+		axis(game,JOY_AXIS_TRIGGER_RIGHT,0)
+		button(game,JOY_BUTTON_RIGHT_STICK)
+		axis(game,JOY_AXIS_RIGHT_Y,-1)
+		game.hero.cool = 0
+		game.beams.clear()
+		game._physics_process(.016)
+		assert(not game.auto_fire and game.hero.cool<=0 and game.beams.is_empty())
+		axis(game,JOY_AXIS_TRIGGER_RIGHT,.8)
+		game.hero.cool = 0
+		game._physics_process(.016)
+		assert(game.hero.cool>0)
+		axis(game,JOY_AXIS_TRIGGER_RIGHT,0)
 		axis(game,JOY_AXIS_RIGHT_Y,0)
 		button(game,JOY_BUTTON_RIGHT_STICK)
-		game.hero.cool = 0
-		game._physics_process(.016)
-		assert(not game.auto_fire and game.hero.cool<=0)
-		button(game,JOY_BUTTON_RIGHT_STICK)
+		assert(game.auto_fire)
 	game.press(KEY_F)
 	assert(not game.auto_fire)
-	print("Auto-fire, cover, sight, retargeting and manual overrides verified")
+	print("Right-stick-only auto-fire and explicit manual fire verified")
 	return true
 

@@ -2,11 +2,11 @@
 
 Open project.godot in Godot 4.7.2 and press F5. Use Left / Right and Enter to select a renderer. V switches live between sprites and animated 3D models. Both sets of assets are included. No generator installation is required to play.
 
-Automatic fire starts enabled. Move with WASD or the left stick and the soldier tracks the nearest visible alien with a clear shot. A gold ring marks the target. Hold the left mouse button to shoot at the pointer, or tilt the right stick to aim and fire. Release to resume automatic targeting. Press F or click the right stick to toggle manual mode. Space dashes in the movement direction or toward the pointer while standing still. Escape pauses. R ends the current run and opens the upgrade screen.
+Right-stick AUTO starts enabled, but the soldier never auto-targets or fires while idle. Tilt the right stick to aim and fire; returning it to center stops automatic fire. Hold the left mouse button, RT, or FIRE for an explicit shot, or tap the playfield for a quick shot. Press F or click the right stick to toggle AUTO / MANUAL; in MANUAL the right stick aims without firing. Space dashes in the movement direction or toward the pointer while standing still. Escape pauses. R ends the current run and opens the upgrade screen.
 
 ## Five-minute survival
 
-Survive for five minutes of active play to get rescued from anywhere. Pause, inspection and the dungeon map freeze the timer. Each stage generates 16 connected rooms. Walk through cyan arrows to switch rooms. Sight extends six tiles and stops at walls and closed diagonal corners. Unexplored tiles are dark. Remembered terrain stays dim, while aliens disappear outside sight. The lower-left map records discovered connections. Press M or LB to toggle the detailed map. Gold tips show exits leading into unexplored rooms. Your map resets on each new stage. Crosses restore up to 30 HP once. The room keeps its remaining aliens and uncollected XP when you leave.
+Survive for five minutes of active play to get rescued from anywhere. Pause, inspection and the dungeon map freeze the timer. Each stage generates 16 sectors in one continuous dungeon. Three-tile-wide carved corridors connect the sectors; walking through a doorway never reloads the level or teleports the player. The camera follows the player at 1.25× zoom. Sight extends eight tiles and stops at walls and closed diagonal corners. Unexplored tiles are dark. Remembered terrain stays revealed and dim, while aliens disappear outside line of sight; visible monsters have brighter tint and ground markers. The lower-left map records discovered corridors and remains revealed as you explore. Press M or LB to toggle the detailed map. Gold tips show exits leading into unexplored sectors. Your map resets on each new stage. Crosses restore up to 30 HP once. Each sector keeps its remaining aliens and uncollected XP when you leave.
 
 Drones rush, spitters fire projectiles and brutes soak up damage. Swarms arrive more frequently as rescue approaches. Every fifth reinforcement wave is larger. Rescue opens the upgrade screen. Deploy to continue at full health in a new, harder dungeon. Death or ending the run sends the next deployment back to stage 1.
 
@@ -36,13 +36,13 @@ Run PlayFullscreen.cmd on the host, either from the streamed desktop or as a hos
 
 In 3D, use D-pad up/down or the keyboard up/down arrows in gameplay or inspection to tilt between 30°, 40°, 49° (default), 60°, 70°, 80° and 90° overhead. The chosen pitch lasts for the session. The floor grid remains fixed for comparisons.
 
-3D mode renders the generated rigs, their animation tracks, a hand-mounted rifle and 3D walls with an orthographic camera. Both modes share the same top-down movement, collision, floor, portals, effects and HUD. Controller disconnection pauses active combat.
+3D mode renders the generated rigs, their animation tracks, a hand-mounted rifle and 3D walls with an orthographic camera. Both modes share the same top-down movement, collision, continuous corridors, effects and HUD, with the same follow camera and 1.25× zoom. Controller disconnection pauses active combat.
 
 ## Inspection
 
 Tab freezes the dungeon. Left and right cycle through 16 directions and Space cycles through idle, movement and attack. The gold ring tracks the hand or head socket and the dot shows the ground anchor. Tab returns to the dungeon.
 
-The soldier walks in the movement direction while the torso aims independently. The stride follows distance traveled, including backward movement. In combat the rifle fires from the hand without interrupting the walk. The inspector still shows the original jab attack. The original 128 px cells are enlarged in the inspector.
+The soldier walks in the movement direction while the torso aims independently. The stride follows distance traveled, including backward movement. Monster travel clips also advance with actual pursuit distance, so walking monsters visibly animate in both renderers instead of sliding in a static pose. In combat the rifle fires from the hand without interrupting the walk. The inspector still shows the original jab attack. The original 128 px cells are enlarged in the inspector.
 
 ## Replace the sprites and models
 
@@ -82,10 +82,10 @@ enables them in browsers that do not report a touchscreen at startup.
 | Touch control | Action |
 | --- | --- |
 | Left stick | Move |
-| Right stick | Aim and fire |
+| Right stick | Aim and fire in AUTO; aim only in MANUAL |
 | FIRE, or tap the playfield | Hold to fire / quick shot toward the tap |
 | DASH | Dash in the movement or facing direction |
-| AUTO / MANUAL | Toggle automatic targeting |
+| AUTO / MANUAL | Toggle right-stick automatic fire |
 | 2D / 3D | Switch renderers |
 | CAM + / CAM - (3D) | Tilt the camera |
 | INSPECT | Open the model inspector |
@@ -98,13 +98,17 @@ Keyboard, mouse and controller input remain available.
 
 ## Smoke test
 
-Run `godot --headless --path . --script test.gd` and
-`godot --headless --path . --script touch_test.gd` with a 4.7.2 debug/editor
+Run `godot --headless --path . --script test.gd`,
+`godot --headless --path . --script touch_test.gd`, and
+`godot --headless --path . --script gameplay_test.gd` with a 4.7.2 debug/editor
 binary. Look for PASS. Omit `--headless` for rendered checks and preview PNGs.
 The first test injects joypad events and checks both renderers, clip sampling,
-navigation, spawning, laser damage, death and room traversal, the five-minute
-rescue timer, permanent upgrades and harder redeployment. The touch test covers
-multi-touch movement, aim/fire, dash and touch menus.
+right-stick-only auto-fire, global corridor connectivity, persistent reveal,
+spawning, laser damage, death, the five-minute rescue timer, permanent upgrades
+and harder redeployment. The gameplay regression walks a complete corridor
+without a position jump and checks monster animation frames and 3D travel clips.
+The touch test covers multi-touch movement, aim/fire, AUTO-off behavior, dash and
+touch menus.
 
 
 

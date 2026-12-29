@@ -76,6 +76,16 @@ func run():
 	assert(game.auto_fire!=automatic)
 	tap(game,6,game.touch.AUTO_RECT.get_center())
 	assert(game.auto_fire==automatic)
+	# With AUTO off, the right stick aims but does not fire automatically.
+	game.auto_fire = false
+	game.beams.clear()
+	game.hero.cool = 0
+	touch(game,12,true,game.touch.AIM_HOME)
+	drag(game,12,game.touch.AIM_HOME+Vector2(0,-90))
+	game._physics_process(.016)
+	assert(game.beams.is_empty())
+	touch(game,12,false,game.touch.AIM_HOME+Vector2(0,-90))
+	game.auto_fire = automatic
 	tap(game,10,game.touch.MODE_RECT.get_center())
 	assert(game.use_models)
 	var angle = game.stage.angle_index
