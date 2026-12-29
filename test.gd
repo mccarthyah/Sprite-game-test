@@ -94,40 +94,41 @@ func run():
 	game.inspecting = false
 	for level in 8:
 		game.start(level)
-		var seen = [game.room]
-		var pending = [game.room]
-		while pending.size():
-			var coord = pending.pop_back()
-			game.enter(coord,Vector2i.ZERO)
-			game.routes()
-			assert(game.flow.size()+game.vault.walls.size()==209)
-			for d in game.dungeon.rooms[coord].exits:
-				assert(-d in game.dungeon.rooms[coord+d].exits)
-				if coord+d not in seen:
-					seen.append(coord+d)
-					pending.append(coord+d)
-		assert(seen.size()==16)
+		game.routes()
+		var size = game.Dungeon.SIZE
+		assert(game.flow.size()+game.vault.walls.size()==size.x*size.y)
+		assert(game.flow.has_all(game.dungeon.meds.keys()))
+		for enemy in game.enemies:
+			assert(game.flow.has(game.vault.cell(enemy.p)))
 	game.start(0)
-	var initial = game.room
+	assert(check_monsters(game))
+	game.start(0)
 	var a = Vector2i.ZERO
 	var wall = {Vector2i.RIGHT:true}
 	assert(game.sight.reaches(a,Vector2i.RIGHT,wall))
 	assert(not game.sight.reaches(a,Vector2i(2,0),wall))
 	wall[Vector2i.DOWN] = true
 	assert(not game.sight.reaches(a,Vector2i.ONE,wall))
-	var memory = game.dungeon.rooms[initial].seen
+	var memory = game.dungeon.seen
 	assert(memory.has(game.Dungeon.MID) and not memory.has(Vector2i(1,1)))
-	for coord in game.dungeon.rooms:
-		if coord!=initial:
-			assert(game.dungeon.rooms[coord].seen.is_empty())
 	var first_view = memory.duplicate()
-	var d = game.dungeon.rooms[initial].exits[0]
-	game.hero.p = game.vault.center(game.dungeon.door(d))+Vector2(d)*12
-	game.sight.update(game)
-	assert(game.dungeon.rooms[initial].known.has(d))
-	game.transition(Vector2(d))
-	assert(game.room==initial+d)
-	assert(game.dungeon.rooms[game.room].known.has(-d))
+	game.hero.p = game.vault.center(Vector2i(1,1))
+	game._physics_process(.016)
+	assert(not game.sight.visible.has(game.Dungeon.MID))
+	assert(game.vault.lit_cells.has_all(first_view.keys()))
+	assert(game.hero.p+game.vault.position==Vector2(640,434))
+	game.using_pad = false
+	game.pointer = Vector2(740,414)
+	game.update_facing(Vector2.ZERO,true,.016)
+	assert(game.hero.face==Vector2.RIGHT)
+	game.change_mode(true)
+	game.stage.sync(game)
+	for c in first_view:
+		if game.vault.walls.has(c):
+			assert(game.stage.sections[c].visible)
+	var projected = game.stage.camera.unproject_position(game.stage.ground(game.hero.p))
+	assert(projected.distance_to(Vector2(640,434))<.1)
+	game.change_mode(false)
 	button(game,JOY_BUTTON_LEFT_SHOULDER)
 	var paused_time = game.remaining
 	game._physics_process(.2)
@@ -141,12 +142,10 @@ func run():
 	assert(not game.mapping)
 	game.connection(0,false)
 	game.state = "play"
-	game.hero.p = game.vault.center(game.dungeon.door(-d))-Vector2(d)*12
-	game.transition(Vector2(-d))
-	assert(game.room==initial)
-	assert(memory.has_all(first_view.keys()))
-	print("Sight, blocked corners, room memory and map pause verified")
 	game.hero.p = game.vault.center(game.Dungeon.MID)
+	game._physics_process(.016)
+	assert(memory.has_all(first_view.keys()) and memory.has(Vector2i(1,1)))
+	print("Sight, blocked corners, corridor memory and map pause verified")
 	var foe = game.unit(1,game.hero.p+Vector2(120,0))
 	game.enemies.clear()
 	game.enemies.append(foe)
@@ -193,7 +192,7 @@ func run():
 	button(game,JOY_BUTTON_DPAD_UP)
 	button(game,JOY_BUTTON_A)
 	assert(game.depth==1 and game.hero.hp==120 and game.remaining==300 and game.wave_delay()<delay)
-	print("128 connected rooms, rescue, XP, upgrade save and harder stage verified")
+	print("8 connected corridor networks, rescue, XP, upgrade save and harder stage verified")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.profile))
 	for player in game.audio_players:
 		player.stop()
@@ -299,3 +298,29 @@ func check_auto(game):
 	print("Auto-fire, cover, sight, retargeting and manual overrides verified")
 	return true
 
+
+func check_monsters(game):
+	game.change_mode(true)
+	game.hero.p.x -= 128
+	game.sight.update(game)
+	for kind in [1,2,3]:
+		var enemy = game.unit(kind,game.hero.p+Vector2(380,0))
+		game.enemies.assign([enemy])
+		var frames = {}
+		for i in 80:
+			game.swarm(1.0/60)
+			assert(game.sight.visible.has(game.vault.cell(enemy.p)))
+			assert(enemy.moving)
+			frames[game.frame(enemy).region] = true
+			game.stage.sync(game)
+			var player = game.stage.pool[kind][0].get_node("AnimationPlayer")
+			assert(player.current_animation=="Travel")
+			assert(absf(player.current_animation_position-enemy.walk)<.001)
+		assert(frames.size()>=14)
+		enemy.p = game.hero.p+Vector2(25,0)
+		var phase = enemy.walk
+		game.swarm(1.0/60)
+		assert(not enemy.moving and enemy.walk==phase)
+	game.change_mode(false)
+	print("All monster walk cycles verified in sprites and models")
+	return true

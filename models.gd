@@ -14,7 +14,7 @@ var sockets = []
 var rifle = Node3D.new()
 var walls = Node3D.new()
 var sections = {}
-var last_origin = Vector2i(-1,-1)
+var seen_count = -1
 var level = -1
 
 func _ready():
@@ -74,10 +74,14 @@ func build_walls(game):
 		child.free()
 	level = game.revision
 	sections.clear()
-	last_origin = Vector2i(-1,-1)
+	seen_count = -1
+
+func reveal_walls(game):
 	var w = 64/UNIT
 	var d = w/sin(deg_to_rad(49.0))
-	for c in game.vault.walls:
+	for c in game.dungeon.seen:
+		if sections.has(c) or not game.vault.walls.has(c):
+			continue
 		var section = Node3D.new()
 		walls.add_child(section)
 		sections[c] = section
@@ -86,7 +90,7 @@ func build_walls(game):
 		box(section,p+Vector3.UP*.39,Vector3(w-.02,.78,d-.02),Color("393957"))
 		box(section,p+Vector3.UP*.82,Vector3(w-.035,.12,d-.035),Color("44465f"))
 		box(section,p+Vector3.UP*.9,Vector3(w-.18,.06,d-.18),Color("363951"))
-		if (c.x in [0,18] and c.y%2==0) or (c.y in [0,10] and c.x%4==0):
+		if c.x%4==0 and c.y%4==0:
 			box(section,p+Vector3.UP*.99,Vector3(1.05,.12,1.45),Color("616279"))
 			box(section,p+Vector3.UP*1.06,Vector3(.9,.04,1.3),Color("292b45"))
 		if game.vault.center(c) in game.vault.lamps:
@@ -120,6 +124,8 @@ func place(game,counts,k,p,face,action,t,mult):
 		chest.rotation.y = wrapf(aim_yaw-actor.rotation.y,-PI,PI)
 	var socket = actor.get_node(actor.get_meta("socket")).global_position
 	var projected = camera.unproject_position(socket)
+	if not game.inspecting:
+		projected -= game.vault.position
 	if k==0:
 		rifle.position = socket
 		var aim = projected.direction_to(game.mouse)
@@ -132,10 +138,11 @@ func sync(game):
 	sockets.clear()
 	if level!=game.revision:
 		build_walls(game)
-	if last_origin!=game.sight.origin:
-		last_origin = game.sight.origin
-		for c in sections:
-			sections[c].visible = game.sight.visible.has(c)
+	if seen_count!=game.dungeon.seen.size():
+		seen_count = game.dungeon.seen.size()
+		reveal_walls(game)
+	var offset = Vector2.ZERO if game.inspecting else game.vault.position
+	camera.position = Vector3(0,sin(pitch),cos(pitch))*55+ground(Vector2(640,420)-offset)
 	walls.visible = not game.inspecting
 	rifle.visible = not game.inspecting
 	if game.inspecting:
@@ -149,7 +156,7 @@ func sync(game):
 				place(game,counts,0,a.p,a.face,"move",game.stride,game.SCALES[0])
 				continue
 			var action = "move" if a.moving else "idle"
-			place(game,counts,a.kind,a.p,a.face,"attack" if a.attack>0 else action,.48-a.attack if a.attack>0 else a.anim,game.SCALES[a.kind])
+			place(game,counts,a.kind,a.p,a.face,"attack" if a.attack>0 else action,.48-a.attack if a.attack>0 else (a.walk if a.moving else a.anim),game.SCALES[a.kind])
 	for k in 4:
 		for i in range(counts[k],pool[k].size()):
 			pool[k][i].visible = false

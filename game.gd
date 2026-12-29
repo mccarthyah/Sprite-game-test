@@ -16,7 +16,6 @@ var career
 var dungeon
 var sight = preload("sight.gd").new()
 var mapping = false
-var room
 var revision = 0
 var remaining = DURATION
 var next_wave = 0.0
@@ -133,7 +132,7 @@ func unit(kind, p):
 	var hp = [100,3,4,8,12][kind]
 	return {"kind":kind,"p":p,"hp":hp,"max":hp,"face":Vector2.RIGHT,
 		"cool":0.0 if kind==0 else randf_range(1,2.5),"flash":0.0,
-		"moving":false,"anim":randf(),"attack":0.0}
+		"walk":randf(),"moving":false,"anim":randf(),"attack":0.0}
 
 func start(level):
 	depth = level
@@ -149,44 +148,31 @@ func start(level):
 	hero = unit(0,vault.center(Dungeon.MID))
 	hero.max = 100+20*career.ranks[0]
 	hero.hp = hero.max
-	dungeon = Dungeon.new(randi())
-	enter(Dungeon.START,Vector2i.ZERO)
-	state = "ready" if selecting else "play"
-
-func enter(coord,travel):
+	var layout_seed = randi()
+	dungeon = Dungeon.new(layout_seed)
 	locked = false
-	room = coord
 	revision += 1
-	var data = dungeon.rooms[room]
-	vault.build(data.rows,data.seed)
-	flow.clear()
-	for group in [orbs,sparks,beams]:
+	vault.build(dungeon,layout_seed)
+	vault.position = Vector2.ZERO
+	for group in [flow,orbs,sparks,beams,enemies]:
 		group.clear()
-	hero.p = vault.center(Dungeon.MID if travel==Vector2i.ZERO else dungeon.door(-travel)+travel)
-	hero.moving = false
-	immunity = .8 if travel==Vector2i.ZERO else maxf(immunity,.12)
-	dash = 0
+	immunity = .8
 	sight.update(self)
-	enemies = data.guards
-	if not data.visited:
-		data.visited = true
-		reinforce(4+mini(6,depth+int(pressure()*4)))
-	for e in enemies:
-		if e.p.distance_to(hero.p)<110:
-			e.p = vault.center(Dungeon.MID)
-		e.face = e.p.direction_to(hero.p)
+	reinforce(4+mini(6,depth))
+	state = "ready" if selecting else "play"
 
 func pressure():
 	return 1.0-remaining/DURATION
 
 func reinforce(count):
 	var points = []
-	for y in [1,9]:
-		for x in [1,4,7,11,14,17]:
-			points.append(vault.center(Vector2i(x,y)))
-	for x in [1,17]:
-		for y in [3,5,7]:
-			points.append(vault.center(Vector2i(x,y)))
+	routes()
+	var origin = vault.cell(hero.p)
+	for y in range(-9,10):
+		for x in range(-9,10):
+			var c = origin+Vector2i(x,y)
+			if flow.has(c) and not sight.visible.has(c) and Vector2i(x,y).length_squared()<=81:
+				points.append(vault.center(c))
 	points.shuffle()
 	for p in points:
 		if count<=0 or enemies.size()>=mini(32,16+int(pressure()*14)+depth*2):
@@ -224,33 +210,26 @@ func magnet():
 	return 135+48*career.ranks[4]
 
 func loot(dt):
-	var data = dungeon.rooms[room]
-	if data.med and hero.hp<hero.max and hero.p.distance_to(vault.center(Dungeon.MID))<40:
-		data.med = false
+	var c = vault.cell(hero.p)
+	if hero.hp<hero.max and dungeon.meds.has(c):
+		dungeon.meds.erase(c)
 		hero.hp = mini(hero.max,hero.hp+30)
 		burst(hero.p,CYAN,14)
 		sound(640)
 	var gained = 0
-	for gem in data.drops.duplicate():
+	for gem in dungeon.drops.duplicate():
 		if gem.p.distance_to(hero.p)<=magnet():
 			gem.pull = true
 		if gem.pull:
 			gem.p = gem.p.move_toward(hero.p,660*dt)
 			if gem.p.distance_to(hero.p)<20:
 				gained += gem.value
-				data.drops.erase(gem)
+				dungeon.drops.erase(gem)
 	if gained:
 		earned += gained
 		career.xp += gained
 		career.save()
 		burst(hero.p,GOLD,5)
-
-func transition(motion):
-	for d in dungeon.rooms[room].exits:
-		var delta_pos = hero.p-vault.center(dungeon.door(d))
-		if motion.dot(Vector2(d))>.12 and delta_pos.length()<42 and delta_pos.dot(Vector2(d))>5:
-			enter(room+d,d)
-			return
 
 func workshop(result):
 	state = result
@@ -420,8 +399,10 @@ func routes():
 	flow.clear()
 	flow[goal] = goal
 	var queue = [goal]
-	while queue.size():
-		var c = queue.pop_front()
+	var index = 0
+	while index<queue.size():
+		var c = queue[index]
+		index += 1
 		for d in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
 			var n = c+d
 			if not flow.has(n) and not vault.walls.has(n):
@@ -470,7 +451,7 @@ func frame(actor):
 		upper.lower = lower
 		return upper
 	var action = "move" if actor.moving else "idle"
-	var t = actor.anim
+	var t = actor.walk if actor.moving else actor.anim
 	if actor.attack>0:
 		action = "attack"
 		t = .48-actor.attack
@@ -512,7 +493,7 @@ func shoot():
 	var targets = enemies.filter(func(e): return sight.visible.has(vault.cell(e.p))) if locked else enemies
 	for i in 250:
 		end += dir*6
-		if not Rect2(32,82,1216,704).has_point(end) or vault.walls.has(vault.cell(end)):
+		if not Rect2(vault.BASE,Vector2(Dungeon.SIZE)*vault.TILE).has_point(end) or vault.walls.has(vault.cell(end)):
 			break
 		for e in targets:
 			if end.distance_to(e.p-Vector2(0,15))<[0,23,23,31,34][e.kind]:
@@ -528,7 +509,7 @@ func shoot():
 		if target.hp<.0001:
 			burst(target.p,VIOLET,26)
 			sound(240)
-			dungeon.rooms[room].drops.append({"p":target.p,"value":[0,2,3,5][target.kind],"pull":false})
+			dungeon.drops.append({"p":target.p,"value":[0,2,3,5][target.kind],"pull":false})
 			enemies.erase(target)
 			kills += 1
 
@@ -547,13 +528,20 @@ func swarm(dt):
 			if not clear_path(e.p,dest,15):
 				dest = vault.center(c)
 		e.face = e.p.direction_to(dest)
-		var ranged = e.kind==2 and visible and dist<345 and sight.visible.has(c)
-		e.moving = not ranged and dist>30
-		var v = e.face*[0,89,62,51][e.kind]*(1+.35*pressure()+.08*depth) if e.moving else Vector2.ZERO
+		var ranged = e.kind==2 and visible and dist<270 and sight.visible.has(c)
+		var pursuing = not ranged and dist>30
+		var v = e.face*[0,89,62,51][e.kind]*(1+.35*pressure()+.08*depth) if pursuing else Vector2.ZERO
 		for other in enemies:
 			if other!=e and other.p.distance_to(e.p)<42:
 				v += other.p.direction_to(e.p)*49
+		var before = e.p
 		slide(e,v*dt)
+		var traveled = before.distance_to(e.p)
+		e.moving = traveled>.01
+		if e.moving:
+			# One full Travel loop per gait, shared by sprites and models.
+			var stride_length = [0,58,52,48][e.kind]
+			e.walk = fmod(e.walk+traveled*1.2/stride_length,1.2)
 		if e.cool<=0 and (ranged or dist<43):
 			e.attack = .48
 			e.cool = 1.9 if ranged else .8
@@ -577,7 +565,7 @@ func update_facing(motion: Vector2,fire: bool,dt: float):
 		mouse = origin+hero.face*235
 		return
 	if touch and touch.fire_held and touch.pointer_finger<0 and touch.aim_vector.length()<=.06:
-		pointer = origin+hero.face*235
+		pointer = origin+hero.face*235+vault.position
 	if using_pad:
 		var aim = stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
 		if aim.length()>.06:
@@ -585,7 +573,7 @@ func update_facing(motion: Vector2,fire: bool,dt: float):
 		elif motion!=Vector2.ZERO:
 			hero.face = motion.normalized()
 	elif fire or pointer_time>0:
-		mouse = pointer
+		mouse = pointer-vault.position
 		if mouse!=origin:
 			hero.face = origin.direction_to(mouse)
 		return
@@ -634,6 +622,7 @@ func _physics_process(dt):
 	if dash>0:
 		burst(hero.p,CYAN,3)
 	slide(hero,(dash_dir*890 if dash>0 else motion*240*(1+.07*career.ranks[3]))*dt)
+	vault.position = (vault.center(Dungeon.MID)-hero.p).round()
 	sight.update(self)
 	var stick_aim = using_pad and stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y).length()>.06
 	if touch and touch.aim_vector.length()>.06:
@@ -647,8 +636,6 @@ func _physics_process(dt):
 		shoot()
 	loot(dt)
 	swarm(dt)
-	if state=="play":
-		transition(motion)
 
 func light(p,color,r,alpha):
 	draw_texture_rect(glow,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(color,alpha))
@@ -705,18 +692,19 @@ func _draw():
 	if inspecting:
 		draw_inspector()
 		return
+	draw_set_transform(vault.position)
 	draw_loot()
 	var actors = enemies.filter(func(e): return sight.visible.has(vault.cell(e.p)))+[hero]
 	actors.sort_custom(func(a,b):return a.p.y<b.p.y)
 	for a in actors:
-		draw_set_transform(a.p,0,Vector2(1,.48))
+		draw_set_transform(a.p+vault.position,0,Vector2(1,.48))
 		draw_circle(Vector2.ZERO,25 if a.kind==3 else 19,Color(0,0,0,.47))
-		draw_set_transform(Vector2.ZERO)
+		draw_set_transform(vault.position)
 		draw_actor(a)
 	if use_models:
-		draw_texture(stage.get_texture(),Vector2.ZERO)
+		draw_texture(stage.get_texture(),-vault.position)
 	for p in vault.lamps:
-		if not sight.visible.has(vault.cell(p)):
+		if not dungeon.seen.has(vault.cell(p)):
 			continue
 		var flicker = sin(elapsed*9+p.x+p.y)
 		light(p,Color("ff832d"),122+9*flicker,.45)
@@ -737,9 +725,12 @@ func _draw():
 		draw_line(b[0],b[1],Color.WHITE,2,true)
 		light(b[1],CYAN,38,.86)
 	for s in sparks:
+		if not sight.visible.has(vault.cell(s[0])):
+			continue
 		draw_line(s[0],s[0]+s[1]*.035,Color(s[2],minf(1,s[3]*7)),3,true)
-	sight.shade(self)
-	draw_exits()
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(0,0,1280,82),sight.DARK)
+	draw_rect(Rect2(0,786,1280,54),sight.DARK)
 	hud()
 	if state in ["rescued","dead","retired"]:
 		draw_workshop()
@@ -749,7 +740,7 @@ func _draw():
 		return
 	if selecting:
 		draw_rect(Rect2(0,0,1280,840),Color(.02,.03,.07,.74))
-		label(Vector2(0,589),"Survive five minutes for rescue. Follow cyan arrows and collect gold XP.",19,WHITE,1280,1)
+		label(Vector2(0,589),"Survive five minutes for rescue. Explore the corridors and collect gold XP.",19,WHITE,1280,1)
 		label(Vector2(0,305),"R I F T W A T C H",44,WHITE,1280,1)
 		for i in 2:
 			var x = 326+i*324
@@ -766,9 +757,9 @@ func _draw():
 		if not (touch and touch.touch_mode):
 			label(Vector2(0,451),"Start   Resume      Back   End run" if using_pad else "Esc   Resume      R   End run",20,CYAN,1280,1)
 	if locked:
-		ring(mouse,18,GOLD)
+		ring(mouse+vault.position,18,GOLD)
 	if not (touch and touch.touch_mode):
-		var cursor = mouse if using_pad else pointer
+		var cursor = mouse+vault.position if using_pad else pointer
 		for i in 4:
 			var v = Vector2.RIGHT.rotated(i*PI/2)
 			draw_line(cursor+v*6,cursor+v*15,Color("0a1926"),5)
@@ -802,8 +793,8 @@ func hud():
 		var x = 905+116*i
 		label(Vector2(x,29),["XP","SWARM","KILLS"][i],15,[GOLD,PINK,DIM][i])
 		label(Vector2(x,56),str([career.xp,wave+1,kills][i]),23,WHITE)
-	draw_map()
-	label(Vector2(119,819),"Room %s%d"%[char(65+room.x),room.y+1],17,CYAN)
+	sight.chart(self,Vector2(42,795),1)
+	label(Vector2(110,819),"Map  %d%%"%int(100.0*dungeon.seen.size()/(Dungeon.SIZE.x*Dungeon.SIZE.y)),17,CYAN)
 	var mode = "AUTO" if auto_fire else "MANUAL"
 	label(Vector2(230,819),("TOUCH  " if touch and touch.touch_mode else ("R3  " if using_pad else "F  "))+mode,17,GOLD if auto_fire else DIM)
 	var help = "Left stick Move   Right stick Aim/fire   FIRE   DASH   MAP   II Pause" if touch and touch.touch_mode else ("LS  Move   RS  Aim   RT  Fire   A  Dash   X  2D/3D   Y  Inspect   LB  Map   Start  Pause   Back  End run" if using_pad else "WASD  Move   LMB  Fire   Space  Dash   V  2D/3D   Tab  Inspect   M  Map   Esc  Pause   R  End run")
@@ -841,43 +832,19 @@ func draw_inspector():
 	label(Vector2(0,719),"Gold ring shows the attachment socket. The dot marks ground contact.",17,DIM,1280,1)
 	label(Vector2(0,782),"D-PAD   Rotate       A   Animation       X   2D/3D       Y   Return" if using_pad else "LEFT / RIGHT   Rotate       SPACE   Animation       V   2D/3D       TAB   Return",20,WHITE,1280,1)
 
-func draw_map():
-	var base = Vector2(45,796)
-	for c in dungeon.rooms:
-		var p = base+Vector2(c)*12
-		for d in dungeon.rooms[c].known:
-			draw_line(p,p+Vector2(d)*7,WHITE if dungeon.rooms[c+d].visited else GOLD,2)
-	for c in dungeon.rooms:
-		var data = dungeon.rooms[c]
-		if not data.visited:
-			continue
-		var color = CYAN if c==room else WHITE
-		draw_rect(Rect2(base+Vector2(c)*12-Vector2(4,4),Vector2(8,8)),color)
-
-func draw_exits():
-	for d in dungeon.rooms[room].known:
-		var v = Vector2(d)
-		var p = vault.center(dungeon.door(d))+v*38
-		var side = v.orthogonal()
-		draw_line(p-side*38,p+side*38,Color("07121e"),21)
-		draw_line(p-side*37,p+side*37,CYAN,4)
-		light(p,CYAN,58,.37)
-		for i in 2:
-			var tip = p-v*(16+i*13-4*sin(5*elapsed))
-			draw_polyline([tip-v*10+side*12,tip,tip-v*10-side*12],CYAN,4,true)
-
 func draw_loot():
-	var data = dungeon.rooms[room]
-	if data.med and sight.visible.has(Dungeon.MID):
-		var p = vault.center(Dungeon.MID)
+	for c in dungeon.meds:
+		if not dungeon.seen.has(c):
+			continue
+		var p = vault.center(c)
 		light(p,Color("47ffc4"),54,.48)
 		draw_circle(p,20,Color("163440"))
 		ring(p,20,CYAN)
 		draw_line(p-Vector2(10,0),p+Vector2(10,0),WHITE,6)
 		draw_line(p-Vector2(0,10),p+Vector2(0,10),WHITE,6)
-	if data.drops.any(func(g): return sight.visible.has(vault.cell(g.p))):
+	if dungeon.drops.any(func(g): return sight.visible.has(vault.cell(g.p))):
 		draw_arc(hero.p,magnet(),0,TAU,96,Color(GOLD,.16),1.5,true)
-	for gem in data.drops:
+	for gem in dungeon.drops:
 		if not sight.visible.has(vault.cell(gem.p)):
 			continue
 		var p = gem.p+Vector2(0,sin(elapsed*5+gem.p.x)*3)
@@ -886,7 +853,7 @@ func draw_loot():
 		draw_circle(p,3,WHITE)
 
 func draw_rescue():
-	var p = hero.p
+	var p = hero.p+vault.position
 	draw_rect(Rect2(0,0,1280,840),Color(.01,.04,.09,.55))
 	light(p,CYAN,230,.85)
 	for i in 5:

@@ -259,7 +259,7 @@ func _gameplay_button(index: int,p: Vector2) -> bool:
 		fire_finger = index
 		fire_held = true
 		fire_pulse = true
-		game.pointer = game.hero.p-Vector2(0,20)+game.hero.face*235
+		game.pointer = game.hero.p+game.vault.position-Vector2(0,20)+game.hero.face*235
 		game.pointer_time = .32
 		captures[index] = "fire"
 		return true
@@ -317,7 +317,7 @@ func _draw_gameplay():
 	_stick(move_base,move_vector,"MOVE",CYAN)
 	_stick(aim_base,aim_vector,"AIM / FIRE",GOLD)
 	if aim_vector.length()>.06:
-		var start = game.hero.p
+		var start = game.hero.p+game.vault.position
 		var finish = start+aim_vector.normalized()*155
 		draw_line(start,finish,Color(GOLD,.65),3,true)
 		draw_circle(finish,5,GOLD)

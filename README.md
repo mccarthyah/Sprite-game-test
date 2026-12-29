@@ -6,7 +6,7 @@ Automatic fire starts enabled. Move with WASD or the left stick and the soldier 
 
 ## Five-minute survival
 
-Survive for five minutes of active play to get rescued from anywhere. Pause, inspection and the dungeon map freeze the timer. Each stage generates 16 connected rooms. Walk through cyan arrows to switch rooms. Sight extends six tiles and stops at walls and closed diagonal corners. Unexplored tiles are dark. Remembered terrain stays dim, while aliens disappear outside sight. The lower-left map records discovered connections. Press M or LB to toggle the detailed map. Gold tips show exits leading into unexplored rooms. Your map resets on each new stage. Crosses restore up to 30 HP once. The room keeps its remaining aliens and uncollected XP when you leave.
+Survive for five minutes of active play to get rescued from anywhere. Pause, inspection and the dungeon map freeze the timer. Each stage is one continuous network of two-tile-wide corridors. Sight extends six tiles and stops at walls and closed diagonal corners. Discovered floors and walls stay fully visible for the stage. Aliens disappear outside sight. The lower-left map tracks exploration. Press M or LB for the full map. Green crosses restore up to 30 HP once. Aliens can pursue you through the entire dungeon and uncollected XP stays where it dropped.
 
 Drones rush, spitters fire projectiles and brutes soak up damage. Swarms arrive more frequently as rescue approaches. Every fifth reinforcement wave is larger. Rescue opens the upgrade screen. Deploy to continue at full health in a new, harder dungeon. Death or ending the run sends the next deployment back to stage 1.
 
@@ -102,12 +102,6 @@ Run `godot --headless --path . --script test.gd` and
 `godot --headless --path . --script touch_test.gd` with a 4.7.2 debug/editor
 binary. Look for PASS. Omit `--headless` for rendered checks and preview PNGs.
 The first test injects joypad events and checks both renderers, clip sampling,
-navigation, spawning, laser damage, death and room traversal, the five-minute
+navigation, spawning, laser damage, death and corridor traversal, the five-minute
 rescue timer, permanent upgrades and harder redeployment. The touch test covers
 multi-touch movement, aim/fire, dash and touch menus.
-
-
-
-
-
-
