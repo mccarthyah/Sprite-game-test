@@ -333,6 +333,11 @@ func set_pointer_world(p: Vector2):
 func update_camera():
 	if hero.is_empty() or dungeon==null or vault.world_size==Vector2i.ZERO:
 		return
+	var old_offset = camera_offset
+	var old_focus = camera_focus
+	var old_view = vault.view_rect
+	var old_position = vault.position
+	var old_scale = vault.scale
 	var world_min = vault.BASE
 	var world_max = vault.BASE+Vector2(vault.world_size)*vault.TILE
 	var desired = CAMERA_CENTER-hero.p*CAMERA_ZOOM
@@ -345,7 +350,10 @@ func update_camera():
 	var top_left = screen_to_world(PLAYFIELD_RECT.position)
 	var bottom_right = screen_to_world(PLAYFIELD_RECT.end)
 	vault.view_rect = Rect2(top_left,bottom_right-top_left)
-	vault.queue_redraw()
+	# Detailed floor/masonry redraws are expensive in the Web renderer. Only
+	# rebuild them when the camera or vault transform actually changes.
+	if old_offset!=camera_offset or old_focus!=camera_focus or old_view!=vault.view_rect or old_position!=vault.position or old_scale!=vault.scale:
+		vault.queue_redraw()
 	if stage and not inspecting:
 		stage.focus = camera_focus
 		stage.zoom = CAMERA_ZOOM

@@ -59,6 +59,7 @@ func check_persistent_3d(game):
 	assert(remembered_cell!=Vector2i(-1,-1))
 	assert(game.stage.sections.has(remembered_cell))
 	assert(game.stage.sections[remembered_cell].visible)
+	var remembered_position = game.hero.p
 	game.hero.p = game.vault.center(game.dungeon.room_center(Vector2i(3,3)))
 	game.sight.revision = -1
 	game.sight.update(game)
@@ -67,6 +68,15 @@ func check_persistent_3d(game):
 	assert(game.dungeon.seen.has(remembered_cell))
 	assert(not game.sight.visible.has(remembered_cell))
 	assert(game.vault.lit_cells.has(remembered_cell))
+	# Return to the remembered area, then remove only transient visibility.
+	# The wall must still be rendered because exploration memory is permanent.
+	game.hero.p = remembered_position
+	game.sight.revision = -1
+	game.sight.update(game)
+	game.sight.visible.erase(remembered_cell)
+	game.update_camera()
+	game.stage.sync(game)
+	assert(not game.sight.visible.has(remembered_cell))
 	assert(game.stage.sections[remembered_cell].visible)
 	check_camera_projection(game)
 	print("Scrolling 3D camera and persistent revealed walls verified")

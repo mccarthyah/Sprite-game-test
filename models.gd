@@ -14,7 +14,6 @@ var sockets = []
 var rifle = Node3D.new()
 var walls = Node3D.new()
 var sections = {}
-var seen_count = -1
 var level = -1
 var built_pitch = -1.0
 var focus = Vector2(640,420)
@@ -80,7 +79,6 @@ func build_walls(game):
 	level = game.revision
 	built_pitch = pitch
 	sections.clear()
-	seen_count = -1
 	var w = 64/UNIT
 	var d = w/sin(deg_to_rad(49.0))
 	for c in game.vault.wall_cells:
@@ -149,11 +147,11 @@ func sync(game):
 	camera.position = Vector3(0,sin(pitch),cos(pitch))*55+ground(focus)
 	if level!=game.revision or not is_equal_approx(built_pitch,pitch):
 		build_walls(game)
-	if seen_count!=game.dungeon.seen.size():
-		seen_count = game.dungeon.seen.size()
-		# Exploration memory, not transient visibility, controls wall presence.
-		for c in sections:
-			sections[c].visible = game.dungeon.seen.has(c)
+	# Keep revealed walls in memory, but cull geometry outside the camera view.
+	# This bounds WebGL work without forgetting terrain as the player moves.
+	var view = game.vault.view_rect.grow(256)
+	for c in sections:
+		sections[c].visible = game.dungeon.seen.has(c) and view.has_point(game.vault.center(c))
 	walls.visible = not game.inspecting
 	rifle.visible = not game.inspecting
 	if game.inspecting:
