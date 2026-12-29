@@ -54,9 +54,55 @@ Edit roster.json, retaining the four IDs and their actor kinds. Keep all three a
 
 The default generator is the sibling Godot-3d-mech-generator checkout. Override it with -Generator if needed. Run Bake.ps1 with PowerShell 7. It exports the soldier with separate upper and lower layers and the aliens as whole sprites. The script replaces the four ZIPs after generation. Use -SoldierOnly to refresh just the soldier ZIP. It then runs export_models.gd inside the generator to save the four animated scenes in models/. Restart the game to reload. The ZIP reader and atlas helpers come from addons/character_forge in that checkout. For packaged builds include sprites/*.zip in the export preset's non-resource file filter.
 
+## Web export and touch controls
+
+The **Web** preset in `export_presets.cfg` uses Godot 4.7.2 and the matching
+`web_nothreads_release` template. The no-threads build runs on ordinary
+GitHub Pages static hosting without COOP/COEP headers. The preset explicitly
+includes `sprites/*.zip`, which the runtime ZIP reader needs, as well as the
+dynamically loaded 3D scenes.
+
+Install the 4.7.2 editor and copy the Drive web-template archive to
+`~/.local/share/godot/export_templates/4.7.2.stable/web_nothreads_release.zip`.
+Then run:
+
+```bash
+GODOT_EXE=/path/to/Godot_v4.7.2-stable_linux.x86_64 ./tools/export_web.sh
+```
+
+The script writes `build/web/` and adds `.nojekyll`. Serve that directory over
+HTTP(S), rather than opening `index.html` as a file. The generated export and
+local Godot/Drive downloads are intentionally ignored by Git.
+
+On a touchscreen the controls appear automatically; the first touch also
+enables them in browsers that do not report a touchscreen at startup.
+
+| Touch control | Action |
+| --- | --- |
+| Left stick | Move |
+| Right stick | Aim and fire |
+| FIRE, or tap the playfield | Hold to fire / quick shot toward the tap |
+| DASH | Dash in the movement or facing direction |
+| AUTO / MANUAL | Toggle automatic targeting |
+| 2D / 3D | Switch renderers |
+| CAM + / CAM - (3D) | Tilt the camera |
+| INSPECT | Open the model inspector |
+| MAP | Toggle the dungeon map |
+| II | Pause or resume through the touch menu |
+
+Touch menus support renderer selection and Play, skill purchases and Deploy,
+Resume and End run, map close, and inspector rotation/animation/return.
+Keyboard, mouse and controller input remain available.
+
 ## Smoke test
 
-Run `godot --headless --path . --script test.gd` with a 4.7.2 debug/editor binary. Look for PASS. Omit --headless for rendered checks and preview PNGs. The test injects joypad events and checks both renderers, clip sampling, navigation, spawning, laser damage, death and room traversal, the five-minute rescue timer, permanent upgrades and harder redeployment.
+Run `godot --headless --path . --script test.gd` and
+`godot --headless --path . --script touch_test.gd` with a 4.7.2 debug/editor
+binary. Look for PASS. Omit `--headless` for rendered checks and preview PNGs.
+The first test injects joypad events and checks both renderers, clip sampling,
+navigation, spawning, laser damage, death and room traversal, the five-minute
+rescue timer, permanent upgrades and harder redeployment. The touch test covers
+multi-touch movement, aim/fire, dash and touch menus.
 
 
 

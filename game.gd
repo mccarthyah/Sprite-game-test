@@ -9,6 +9,7 @@ const WHITE = Color("e8f4ff")
 const DIM = Color("9aaec9")
 const Dungeon = preload("dungeon.gd")
 const Career = preload("career.gd")
+const TouchControls = preload("touch_controls.gd")
 const DURATION = 300.0
 var profile = "user://career.cfg"
 var career
@@ -43,6 +44,7 @@ var direction = 2
 var preview_time = 0.0
 var sets = []
 var enemies = []
+var touch
 
 var orbs = []
 var sparks = []
@@ -92,8 +94,13 @@ func _ready():
 	Input.joy_connection_changed.connect(connection)
 	for device in Input.get_connected_joypads():
 		connection(device,true)
+	if Input.has_method("set_emulate_mouse_from_touch"):
+		Input.set_emulate_mouse_from_touch(false)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	start(0)
+	touch = TouchControls.new()
+	touch.game = self
+	add_child(touch)
 
 func make_sounds():
 	for pitch in [1300,240,90,640]:
@@ -291,6 +298,9 @@ func _process(_dt):
 		stage.sync(self)
 
 func _input(event):
+	if touch and touch.handle_event(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventJoypadMotion or event is InputEventJoypadButton:
 		if event.device!=pad:
 			if event is InputEventJoypadMotion and absf(event.axis_value)<.25:
@@ -384,6 +394,8 @@ func press(key):
 			sound(640)
 
 func move_input():
+	if touch and touch.move_active():
+		return touch.move_vector
 	if using_pad:
 		return stick(JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y)
 	return Vector2(int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),
@@ -560,6 +572,12 @@ func swarm(dt):
 func update_facing(motion: Vector2,fire: bool,dt: float):
 	var origin = hero.p-Vector2(0,20)
 	pointer_time = maxf(0,pointer_time-dt)
+	if touch and touch.aim_vector.length()>.06:
+		hero.face = touch.aim_vector.normalized()
+		mouse = origin+hero.face*235
+		return
+	if touch and touch.fire_held and touch.pointer_finger<0 and touch.aim_vector.length()<=.06:
+		pointer = origin+hero.face*235
 	if using_pad:
 		var aim = stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
 		if aim.length()>.06:
@@ -595,6 +613,9 @@ func _physics_process(dt):
 		actor.anim += dt
 	var motion = move_input()
 	var fire = (pad_fire or axes.get(JOY_AXIS_TRIGGER_RIGHT,0.0)>.35) if using_pad else Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if touch:
+		fire = fire or touch.is_firing()
+		touch.clear_fire_pulse()
 	clock_step(dt)
 	if state!="play":
 		return
@@ -615,6 +636,8 @@ func _physics_process(dt):
 	slide(hero,(dash_dir*890 if dash>0 else motion*240*(1+.07*career.ranks[3]))*dt)
 	sight.update(self)
 	var stick_aim = using_pad and stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y).length()>.06
+	if touch and touch.aim_vector.length()>.06:
+		stick_aim = true
 	locked = auto_fire and not fire and not stick_aim and acquire()
 	if not locked:
 		update_facing(dash_dir if dash>0 else motion,fire,dt)
@@ -734,29 +757,38 @@ func _draw():
 			draw_rect(Rect2(x,365,304,92),Color("153448") if active else Color("121b2e"))
 			draw_rect(Rect2(x,365,304,92),CYAN if active else DIM,false,2)
 			label(Vector2(x,421),["2D   /   Sprites","3D   /   Models"][i],26,WHITE if active else DIM,304,1)
-		label(Vector2(0,520),"D-PAD   Choose       A   Play       X   Switch in game" if using_pad else "Left / Right   Choose       Enter   Play       V   Switch in game",20,GOLD,1280,1)
+		if not (touch and touch.touch_mode):
+			label(Vector2(0,520),"D-PAD   Choose       A   Play       X   Switch in game" if using_pad else "Left / Right   Choose       Enter   Play       V   Switch in game",20,GOLD,1280,1)
 		return
 	if state=="paused":
 		draw_rect(Rect2(0,0,1280,840),Color(.018,.025,.06,.79))
 		label(Vector2(0,405),"PAUSED",52,WHITE,1280,1)
-		label(Vector2(0,451),"Start   Resume      Back   End run" if using_pad else "Esc   Resume      R   End run",20,CYAN,1280,1)
+		if not (touch and touch.touch_mode):
+			label(Vector2(0,451),"Start   Resume      Back   End run" if using_pad else "Esc   Resume      R   End run",20,CYAN,1280,1)
 	if locked:
 		ring(mouse,18,GOLD)
-	var cursor = mouse if using_pad else pointer
-	for i in 4:
-		var v = Vector2.RIGHT.rotated(i*PI/2)
-		draw_line(cursor+v*6,cursor+v*15,Color("0a1926"),5)
-		draw_line(cursor+v*6,cursor+v*15,WHITE,2)
-	draw_circle(cursor,2,CYAN)
+	if not (touch and touch.touch_mode):
+		var cursor = mouse if using_pad else pointer
+		for i in 4:
+			var v = Vector2.RIGHT.rotated(i*PI/2)
+			draw_line(cursor+v*6,cursor+v*15,Color("0a1926"),5)
+			draw_line(cursor+v*6,cursor+v*15,WHITE,2)
+		draw_circle(cursor,2,CYAN)
 
 func camera_hint(y):
 	if use_models:
-		var controls = "D-pad" if using_pad else "Arrows"
-		label(Vector2(0,y),"%s ↑ ↓   %d°"%[controls,stage.ANGLES[stage.angle_index]],16,CYAN,1280,1)
+		if touch and touch.touch_mode:
+			label(Vector2(0,y),"Touch  Up/Down   %d°"%stage.ANGLES[stage.angle_index],16,CYAN,1280,1)
+		else:
+			var controls = "D-pad" if using_pad else "Arrows"
+			label(Vector2(0,y),"%s ↑ ↓   %d°"%[controls,stage.ANGLES[stage.angle_index]],16,CYAN,1280,1)
 
 func hud():
 	if use_models:
-		label(Vector2(734,39),("D-pad" if using_pad else "Arrows")+" ↑ ↓  %d°"%stage.ANGLES[stage.angle_index],16,CYAN,167,1)
+		if touch and touch.touch_mode:
+			label(Vector2(734,39),"Touch  %d°"%stage.ANGLES[stage.angle_index],16,CYAN,167,1)
+		else:
+			label(Vector2(734,39),("D-pad" if using_pad else "Arrows")+" ↑ ↓  %d°"%stage.ANGLES[stage.angle_index],16,CYAN,167,1)
 	label(Vector2(38,37),"VITALS",17,CYAN)
 	label(Vector2(210,37),"%03d / %03d"%[hero.hp,hero.max],17,WHITE)
 	for i in 20:
@@ -773,8 +805,9 @@ func hud():
 	draw_map()
 	label(Vector2(119,819),"Room %s%d"%[char(65+room.x),room.y+1],17,CYAN)
 	var mode = "AUTO" if auto_fire else "MANUAL"
-	label(Vector2(230,819),("R3  " if using_pad else "F  ")+mode,17,GOLD if auto_fire else DIM)
-	label(Vector2(0,819),"LS  Move   RS  Aim   RT  Fire   A  Dash   X  2D/3D   Y  Inspect   LB  Map   Start  Pause   Back  End run" if using_pad else "WASD  Move   LMB  Fire   Space  Dash   V  2D/3D   Tab  Inspect   M  Map   Esc  Pause   R  End run",16,DIM,1240,2)
+	label(Vector2(230,819),("TOUCH  " if touch and touch.touch_mode else ("R3  " if using_pad else "F  "))+mode,17,GOLD if auto_fire else DIM)
+	var help = "Left stick Move   Right stick Aim/fire   FIRE   DASH   MAP   II Pause" if touch and touch.touch_mode else ("LS  Move   RS  Aim   RT  Fire   A  Dash   X  2D/3D   Y  Inspect   LB  Map   Start  Pause   Back  End run" if using_pad else "WASD  Move   LMB  Fire   Space  Dash   V  2D/3D   Tab  Inspect   M  Map   Esc  Pause   R  End run")
+	label(Vector2(0,819),help,16,DIM,1240,2)
 	if career.failed:
 		label(Vector2(0,118),"Unable to save XP",20,PINK,1280,1)
 
@@ -887,5 +920,6 @@ func draw_workshop():
 	var active = choice==career.NAMES.size()
 	draw_rect(Rect2(288,610,704,65),CYAN if active else Color("243950"))
 	label(Vector2(0,651),"Deploy to stage %02d"%(depth+2) if success else "Start a new run",23,Color("092135") if active else WHITE,1280,1)
-	label(Vector2(0,718),"D-pad ↑ ↓   Select      A   Buy or deploy" if using_pad else "↑ ↓   Select      Enter   Buy or deploy",18,WHITE,1280,1)
+	if not (touch and touch.touch_mode):
+		label(Vector2(0,718),"D-pad ↑ ↓   Select      A   Buy or deploy" if using_pad else "↑ ↓   Select      Enter   Buy or deploy",18,WHITE,1280,1)
 	label(Vector2(0,753),"Save failed. Check the user data folder." if career.failed else "Unspent XP and skills carry over to every run.",17,PINK if career.failed else DIM,1280,1)

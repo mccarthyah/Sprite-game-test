@@ -109,6 +109,7 @@ func atlas(game):
 			game.draw_circle(pos,tile*.84,game.CYAN)
 			game.ring(pos,tile*1.32,game.WHITE)
 	game.label(Vector2(0,752),"Cyan ring   You          Gold   Unexplored exit          Green   Health",18,game.DIM,1280,1)
-	game.label(Vector2(0,799),"LB   Return to play" if game.using_pad else "M   Return to play",19,game.CYAN,1280,1)
+	if not (game.touch and game.touch.touch_mode):
+		game.label(Vector2(0,799),"LB   Return to play" if game.using_pad else "M   Return to play",19,game.CYAN,1280,1)
 
 

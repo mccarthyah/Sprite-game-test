@@ -26,3 +26,8 @@ mono_crash.*.json
 
 *.log
 preview*.png
+
+# Local Godot binaries, Drive downloads and generated Web exports
+.tools/
+google_drive/
+build/
